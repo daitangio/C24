@@ -9,6 +9,7 @@ import { C24 } from '../macchina/c24.ts';
 import { combinazione, daListato, posizione } from '../macchina/tastiera.ts';
 import { ROM } from '../rom/rom.ts';
 import { ESEMPI } from '../demo/esempi.ts';
+import { creaPannelloComandi } from './pannello-comandi.ts';
 import { creaPannello } from './pannello-nastro.ts';
 import { creaSuono } from './suono.ts';
 
@@ -53,7 +54,13 @@ const DEMO: Accensione = {
   testo: 'Un programma in ROM, avviato con SYS $804400. A ogni linea un interrupt cambia il colore del cielo; a ogni quadro il programma sposta 128 sprite. RUN/STOP torna al BASIC.',
   comando: 'SYS $804400\n',
 };
-const ACCENSIONI = [COMPUTER, BASIC, MUSICA, DEMO];
+const GIOCO: Accensione = {
+  id: 'gioco',
+  nome: 'Gioco',
+  testo: 'Muro, scritto in BASIC: rimanda la palla con la racchetta. Il fuoco comincia la partita. Prova a collegare un paddle al posto del joystick.',
+  comando: `${ESEMPI.MURO.listato}\nRUN\n`,
+};
+const ACCENSIONI = [COMPUTER, BASIC, GIOCO, MUSICA, DEMO];
 
 // Le scene in TypeScript usano solo il chip video, le altre tutta la macchina. In
 // entrambi i casi la pagina guarda "ppu".
@@ -108,6 +115,7 @@ function disegnaMetro(): void {
 
 function mostra(): void {
   schermo.putImageData(quadro, 0, 0);
+  comandi.mostra(computer);
   disegnaMetro();
 }
 
@@ -124,8 +132,10 @@ function mostraNumeri(): void {
 function avanza(): void {
   const controllo = ppu.reg[0];
   if (controllo & 1) ppu.scrivi(0, spriteAccesi ? controllo | 2 : controllo & ~2);
-  if (computer) lavoro = computer.eseguiQuadro();
-  else if (animazione) eseguiScena(macchina, animazione, tempo++);
+  if (computer) {
+    comandi.aggiorna(computer);
+    lavoro = computer.eseguiQuadro();
+  } else if (animazione) eseguiScena(macchina, animazione, tempo++);
 }
 
 function scegli(scena: Accensione | Scena): void {
@@ -146,6 +156,7 @@ function scegli(scena: Accensione | Scena): void {
   id('testo').textContent = scena.testo;
   id('speciali').hidden = tasti.disabled = !computer;
   nastro.collega(computer);
+  if (scena === GIOCO) comandi.scegli('JOYSTICK', 1);
   for (const b of pulsanti) b.setAttribute('aria-pressed', String(b.dataset.id === scena.id));
   // Il computer deve girare per rispondere alla tastiera, le scene no.
   impostaPausa(pocoMovimento.matches && scena !== COMPUTER);
@@ -209,7 +220,7 @@ function scrivi(testo: string): void {
   }
 }
 
-tasti.addEventListener('keydown', (e) => {
+function premiTasto(e: KeyboardEvent): void {
   if (!computer || e.isComposing) return;
   // Con AltGr si scrivono caratteri normali; le altre combinazioni sono del browser.
   if ((e.ctrlKey || e.metaKey) && !e.getModifierState('AltGraph')) return;
@@ -220,9 +231,12 @@ tasti.addEventListener('keydown', (e) => {
   if (premuti && !e.repeat) {
     computer.tastiera.premi(e.code || e.key, e.key === 'Home' && e.shiftKey ? [SHIFT, ...premuti] : conModificatore(premuti));
   }
-});
-tasti.addEventListener('keyup', (e) => computer?.tastiera.lascia(e.code || e.key));
-tasti.addEventListener('blur', () => computer?.tastiera.lasciaTutti());
+}
+const lasciaTasto = (e: KeyboardEvent): void => computer?.tastiera.lascia(e.code || e.key);
+const lasciaTasti = (): void => computer?.tastiera.lasciaTutti();
+tasti.addEventListener('keydown', premiTasto);
+tasti.addEventListener('keyup', lasciaTasto);
+tasti.addEventListener('blur', lasciaTasti);
 tasti.addEventListener('paste', (e) => {
   e.preventDefault();
   scrivi(daListato((e.clipboardData?.getData('text') ?? '').replaceAll('\r\n', '\n')));
@@ -291,6 +305,7 @@ id('speciali').append(...SPECIALI.map(([nome, etichetta, premi, tasto]) => {
   return b;
 }));
 
+const comandi = creaPannelloComandi(id, { premi: premiTasto, lascia: lasciaTasto, lasciaTutti: lasciaTasti });
 const nastro = creaPannello(id('registratore'), (listato) => scrivi(daListato(listato.replaceAll('\r\n', '\n'))));
 
 // ---- Comandi della pagina ---------------------------------------------------
@@ -302,6 +317,10 @@ const pulsanti = [...ACCENSIONI, ...SCENE].map((s) => {
   b.onclick = () => {
     scegli(s);
     if (s === COMPUTER) tasti.focus({ preventScroll: true });
+    if (s === GIOCO) {
+      id('leva').focus({ preventScroll: true });
+      id('schermo').scrollIntoView({ behavior: pocoMovimento.matches ? 'auto' : 'smooth' });
+    }
   };
   return b;
 });

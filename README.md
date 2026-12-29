@@ -25,13 +25,16 @@ Le specifiche sono alla versione 0.20. L'emulatore cresce un passo alla volta:
 - [x] BASIC 2.5
 - [x] Registratore a nastro, con `LOAD`, `SAVE` e file di dati
 - [x] Due SID 8580, con audio stereo
-- [ ] Joystick, cartuccia e PAL completo
+- [x] Joystick e paddle, anche con un gamepad o dal telefono
+- [ ] Cartuccia e PAL completo
 
 Il BASIC 2.5 è il V2 con `DO`/`LOOP`, `ELSE`, `BEGIN`/`BEND`, numeri esadecimali, `RENUMBER` e parole aggiunte dalle cartucce. `SYS $804400` avvia una dimostrazione in linguaggio macchina.
 
 Il nastro usa lo stesso formato del C64: la pagina apre file `.tap` e `.prg` e scarica quelli registrati. `LOAD` corregge un byte rovinato con la seconda copia che `SAVE` scrive sempre. I dispositivi sono 0 tastiera, 1 nastro e 3 schermo; gli altri rispondono `?DEVICE NOT PRESENT ERROR`.
 
 Il SID 1 è a `$D400`, come nel C64, e suona a sinistra; il SID 2 è a `$D420` e suona a destra. Dal BASIC si comandano con `POKE`: [esempi/canone.bas](esempi/canone.bas) fa cantare quattro voci.
+
+Le due porte per joystick e paddle si leggono con `PEEK`: `$DD01` (bit 0-4) per la porta 1 e `$DD00` (bit 3-7) per la 2, dove un contatto chiuso azzera il suo bit; `$D419-$D41A` e `$D439-$D43A` per i paddle. [esempi/muro.bas](esempi/muro.bas) è un gioco che usa l'uno o l'altro. Nella pagina la leva si muove con il dito, il mouse, le frecce e lo spazio, o un gamepad.
 
 ## Provarlo
 
@@ -67,10 +70,10 @@ Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamen
 - `docs/specifiche.md`: le specifiche complete
 - `src/cpu/`: la CPU 65C816
 - `src/chip/`: il chip video, una linea per volta, la scrittura dei suoi formati, la CIA e il SID
-- `src/macchina/`: il computer, cioè bus, memoria, interrupt, tastiera e registratore, e i file dei nastri
+- `src/macchina/`: il computer, cioè bus, memoria, interrupt, tastiera, porte dei joystick e registratore, e i file dei nastri
 - `src/rom/`: il font, la parte pubblica di Kernal e BASIC, la ROM assemblata
 - `src/demo/`: le scene di prova del chip video e i programmi del nastro di esempi
-- `src/pagina/`: la pagina, con l'uscita audio e il pannello del registratore
+- `src/pagina/`: la pagina, con l'uscita audio e i pannelli di registratore e joystick
 - `rom/`: i sorgenti in assembly
   - `kernal.s`: il Kernal, che include `file.s` (canali e file) e `nastro.s` (registratore)
   - `basic.s`: l'interprete, che include `basic-dati.s` (memoria e tabelle), `nuove.s` (le parti nuove del 2.5) e `reali.s` (numeri reali)
@@ -78,7 +81,7 @@ Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamen
   - `esempio.s`: una cartuccia che aggiunge quattro parole al BASIC, da usare come modello
 - `esempi/`: programmi BASIC
 - `strumenti/`: costruzione della pagina e della ROM, nastro di esempi, server locale, BASIC nel terminale, prova completa della CPU
-- `test/`: i test. Quelli di `basic`, `kernal`, `nastro`, `c24` e `scene` usano il computer intero, gli altri un componente per volta
+- `test/`: i test. Quelli di `basic`, `kernal`, `nastro`, `c24`, `esempi` e `scene` usano il computer intero, gli altri un componente per volta
 - `dist/`: la pagina costruita, non inclusa nel repository
 
 Chi modifica il codice, persona o agente, trova le regole in [AGENTS.md](AGENTS.md).
