@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Terminale } from '../strumenti/basic.ts';
 import { MEMORIA_BASIC } from '../src/rom/basic.ts';
+import { JOY } from '../src/macchina/porte.ts';
 import { posizione } from '../src/macchina/tastiera.ts';
 
 const { PROGRAMMA } = MEMORIA_BASIC;
@@ -180,6 +181,18 @@ test('PEEK, POKE, WAIT e SYS con indirizzi a 24 bit', () => {
   assert.equal(scrive('POKE 0,256'), '?ILLEGAL QUANTITY ERROR');
   assert.equal(scrive('PRINT PEEK(-1)'), '?ILLEGAL QUANTITY ERROR');
   assert.equal(scrive('PRINT PEEK(16777216)'), '?ILLEGAL QUANTITY ERROR');
+});
+
+test('joystick e paddle si leggono con PEEK, anche mentre il Kernal legge la tastiera', () => {
+  const t = new Terminale();
+  const legge = () => scrive('PRINT PEEK($DD01);PEEK($DD00) AND 248;PEEK($D419);PEEK($D43A)', t);
+  assert.equal(legge(), ' 255  248  255  255 ', 'porte vuote');
+  t.m.porte[0].premuti = JOY.SINISTRA | JOY.FUOCO;
+  t.m.porte[1].premuti = JOY.SU;
+  t.m.porte[0].paddle[0] = 100;
+  t.m.porte[1].paddle[1] = 7;
+  assert.equal(legge(), ' 235  240  100  7 ');
+  assert.equal(esegue('10 T=TI\n20 IF TI<T+10 THEN 20\n30 GET A$:PRINT LEN(A$)', t), ' 0 ', 'nessun tasto fantasma');
 });
 
 test('numeri esadecimali', () => {

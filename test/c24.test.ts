@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C24, type Opzioni } from '../src/macchina/c24.ts';
+import { JOY } from '../src/macchina/porte.ts';
 
 // ROM minima: programma all'indirizzo $00:E000, interrupt nativo a $00:F000.
 function macchina(programma: number[], { interrupt = [0x40], ...altro }: Partial<Opzioni> & { interrupt?: number[] } = {}) {
@@ -186,4 +187,54 @@ test('cartuccia e ROM di dimensioni sbagliate si rifiutano', () => {
   for (const dimensione of [0x10000, 0x400000]) m.inserisci(new Uint8Array(dimensione).fill(9));
   assert.equal(m.leggi(0x7fffff), 9);
   assert.throws(() => new C24({ rom: new Uint8Array(0x8000) }), /64 KB/);
+});
+
+test('joystick: ogni contatto abbassa la sua linea della CIA 2', () => {
+  const m = macchina([FERMA]);
+  const [prima, seconda] = m.porte;
+  // Porta 1 su PB0-PB4, porta 2 su PA3-PA7, nell'ordine su, giù, sinistra, destra, fuoco.
+  const linee = () => [m.leggi(0xdd01), m.leggi(0xdd00) & 0xf8];
+  assert.deepEqual(linee(), [0xff, 0xf8], 'a riposo le linee sono alte');
+  [JOY.SU, JOY.GIU, JOY.SINISTRA, JOY.DESTRA, JOY.FUOCO].forEach((contatto, bit) => {
+    prima.premuti = contatto;
+    assert.deepEqual(linee(), [0xff - (1 << bit), 0xf8], `porta 1, bit ${bit}`);
+    prima.premuti = 0;
+    seconda.premuti = contatto;
+    assert.deepEqual(linee(), [0xff, 0xf8 - (8 << bit)], `porta 2, bit ${bit}`);
+    seconda.premuti = 0;
+  });
+  prima.premuti = JOY.SU | JOY.DESTRA | JOY.FUOCO;
+  assert.equal(m.leggi(0xdd01), 0xff - 0x19, 'in diagonale con il fuoco');
+  // Come nel C64, il contatto a massa vince anche su una linea in uscita.
+  m.scrivi(0xdd03, 0xff);
+  m.scrivi(0xdd01, 0xff);
+  assert.equal(m.leggi(0xdd01), 0xff - 0x19, 'con la porta B in uscita');
+});
+
+test('joystick, tastiera e nastro non si disturbano', () => {
+  const m = macchina([FERMA]);
+  m.scrivi(0xdc02, 0xff); // come il Kernal: colonne della tastiera in uscita
+  m.scrivi(0xdc00, 0x00); // tutte basse
+  m.scrivi(0xdd02, 0x05); // nastro: scrittura e motore in uscita
+  m.scrivi(0xdd00, 0x00);
+  m.registratore.premi('PLAY');
+  for (const porta of m.porte) porta.premuti = 0x1f;
+  assert.equal(m.leggi(0xdc01), 0xff, 'nessun tasto fantasma');
+  assert.equal(m.registratore.gira, true);
+  assert.equal(m.leggi(0xdd00), 0x00, 'le linee del nastro restano al loro valore');
+  m.registratore.ferma();
+  assert.equal(m.leggi(0xdd00), 0x02);
+  m.scrivi(0xdd00, 0x04);
+  assert.equal(m.registratore.gira, false);
+});
+
+test('paddle: la porta 1 si legge dal SID 1, la porta 2 dal SID 2', () => {
+  const m = macchina([FERMA]);
+  const pot = () => [0xd419, 0xd41a, 0xd439, 0xd43a].map((indirizzo) => m.leggi(indirizzo));
+  assert.deepEqual(pot(), [255, 255, 255, 255], 'senza paddle');
+  m.porte[0].paddle[0] = 10;
+  m.porte[0].paddle[1] = 20;
+  m.porte[1].paddle[0] = 30;
+  m.porte[1].paddle[1] = 40;
+  assert.deepEqual(pot(), [10, 20, 30, 40]);
 });

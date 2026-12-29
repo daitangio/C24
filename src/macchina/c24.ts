@@ -9,6 +9,7 @@ import { PPU } from '../chip/ppu.ts';
 import { Cia, CIA } from '../chip/cia.ts';
 import { Sid } from '../chip/sid.ts';
 import { ACCESSI_PER_LINEA, type Standard } from '../chip/parametri.ts';
+import { lineePorte, type Porta } from './porte.ts';
 import { Registratore } from './registratore.ts';
 import { Tastiera } from './tastiera.ts';
 
@@ -34,6 +35,7 @@ export class C24 {
   readonly cpu: Cpu65816;
   readonly tastiera = new Tastiera();
   readonly registratore: Registratore;
+  readonly porte: readonly [Porta, Porta];
   readonly cia1: Cia;
   readonly cia2: Cia;
   // Il primo suona a sinistra, il secondo a destra.
@@ -62,8 +64,10 @@ export class C24 {
     this.lento = PERIODI_LENTI[standard];
     const frequenza = QUARZO[standard] / this.lento;
     this.cia1 = new Cia(frequenza, this.tastiera.piedini);
-    this.cia2 = new Cia(frequenza, (a, b) => [this.registratore.tastoGiu ? a & ~NASTRO.TASTO : a, b]);
     this.sid = [new Sid(frequenza), new Sid(frequenza)];
+    this.porte = [{ premuti: 0, paddle: this.sid[0].paddle }, { premuti: 0, paddle: this.sid[1].paddle }];
+    const comandi = lineePorte(this.porte);
+    this.cia2 = new Cia(frequenza, (a, b) => comandi(this.registratore.tastoGiu ? a & ~NASTRO.TASTO : a, b));
     this.registratore = new Registratore(frequenza, () => this.cia1.fronteFlag());
     this.cpu = new Cpu65816({
       read: (indirizzo) => this.leggi(indirizzo),
