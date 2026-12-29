@@ -41,13 +41,15 @@ Valgono per le persone e per gli agenti AI. Il progetto è descritto in [README.
 Non modificarli a mano:
 
 - `src/rom/rom.ts` e `test/dati/esempio.bin`: si rigenerano con `npm run rom`, che richiede [cc65](https://cc65.github.io)
+- `src/demo/esempi.ts`: si rigenera con `npm run esempi`
 - `dist/`: si rigenera con `npm run build` e non entra nel repository
 
 ## Prima di un commit
 
 1. `npm test` controlla i tipi ed esegue i test: deve passare tutto.
 2. Ogni comportamento nuovo del chip, della CPU, del bus, del Kernal o del BASIC ha un test in `test/`.
-3. Se hai cambiato la ROM, il font, le voci di Kernal e BASIC o i codici dei tasti, esegui `npm run rom` e includi `src/rom/rom.ts`.
-4. Se hai cambiato la CPU o il modo in cui accede al bus, esegui la prova completa descritta nel README. Le differenze attese sono 264.
-5. Se hai cambiato la pagina, provala nel browser con `npm start`, anche alla larghezza di un telefono.
-6. Aggiorna il README quando cambiano comandi, struttura o stato dei passi.
+3. Se hai cambiato un programma in `esempi/`, esegui `npm run esempi`.
+4. Se hai cambiato la ROM, il font, le voci di Kernal e BASIC o i codici dei tasti, esegui `npm run rom` e includi `src/rom/rom.ts`.
+5. Se hai cambiato la CPU o il modo in cui accede al bus, esegui la prova completa descritta nel README. Le differenze attese sono 264.
+6. Se hai cambiato la pagina, provala nel browser con `npm start`, anche alla larghezza di un telefono.
+7. Aggiorna il README quando cambiano comandi, struttura o stato dei passi.

@@ -8,6 +8,7 @@ import { SCENE, eseguiScena, type Animazione, type Scena } from '../demo/scene.t
 import { C24 } from '../macchina/c24.ts';
 import { combinazione, daListato, posizione } from '../macchina/tastiera.ts';
 import { ROM } from '../rom/rom.ts';
+import { creaPannello } from './pannello-nastro.ts';
 
 function id<T extends HTMLElement = HTMLElement>(nome: string): T {
   const elemento = document.getElementById(nome);
@@ -144,6 +145,7 @@ function scegli(scena: Accensione | Scena): void {
   quadro = immagineDi(ppu);
   id('testo').textContent = scena.testo;
   id('speciali').hidden = tasti.disabled = !computer;
+  nastro.collega(computer);
   for (const b of pulsanti) b.setAttribute('aria-pressed', String(b.dataset.id === scena.id));
   // Il computer deve girare per rispondere alla tastiera, le scene no.
   impostaPausa(pocoMovimento.matches && scena !== COMPUTER);
@@ -289,6 +291,8 @@ id('speciali').append(...SPECIALI.map(([nome, etichetta, premi, tasto]) => {
   return b;
 }));
 
+const nastro = creaPannello(id('registratore'), (listato) => scrivi(daListato(listato.replaceAll('\r\n', '\n'))));
+
 // ---- Comandi della pagina ---------------------------------------------------
 const pulsanti = [...ACCENSIONI, ...SCENE].map((s) => {
   const b = document.createElement('button');
@@ -316,6 +320,11 @@ id('pal').onclick = () => {
   scegli(attuale);
 };
 
+const corri = id<HTMLInputElement>('corri');
+function deveCorrere({ tastiera, registratore }: C24): boolean {
+  return tastiera.arretrate > 8 || (corri.checked && registratore.gira);
+}
+
 let ultimo = 0;
 let resto = 0;
 let disegnati = 0;
@@ -329,11 +338,20 @@ function ciclo(adesso: number): void {
   let nuovi = 0;
   while (resto >= durata - 1) { avanza(); resto -= durata; nuovi++; }
   if (!nuovi) return;
-  // Un testo lungo da battere non deve far aspettare: finché ce n'è, il computer corre.
+  // Chi aspetta il nastro, o un testo lungo da battere, non deve aspettare il tempo vero:
+  // il computer corre. Il chip disegna solo l'ultimo quadro.
   const inizio = performance.now();
-  while (computer && computer.tastiera.arretrate > 8 && performance.now() - inizio < 10) avanza();
+  while (computer && deveCorrere(computer) && performance.now() - inizio < 11) {
+    ppu.disegna = false;
+    avanza();
+  }
+  if (!ppu.disegna) {
+    ppu.disegna = true;
+    avanza();
+  }
   mostra();
   if (++disegnati % 12 === 0) mostraNumeri();
+  nastro.aggiorna();
 }
 
 preparaMetro();

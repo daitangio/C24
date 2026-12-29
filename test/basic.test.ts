@@ -320,7 +320,6 @@ test('errori: messaggio, riga e stato dopo l\'errore', () => {
     ['PRINT 1/0', 'DIVISION BY ZERO'], ['PRINT 1E38*10', 'OVERFLOW'], ['A$=5', 'TYPE MISMATCH'], ['PRINT -"A"', 'TYPE MISMATCH'],
     ['NEXT', 'NEXT WITHOUT FOR'], ['RETURN', 'RETURN WITHOUT GOSUB'], ['READ X', 'OUT OF DATA'], ['GOTO 77', 'UNDEF\'D STATEMENT'],
     ['PRINT FNA(1)', 'UNDEF\'D FUNCTION'], ['CONT', 'CAN\'T CONTINUE'], ['PRINT USR(1)', 'ILLEGAL QUANTITY'],
-    ['LOAD "X"', 'DEVICE NOT PRESENT'], ['OPEN 1,8', 'DEVICE NOT PRESENT'], ['PRINT#1,A', 'DEVICE NOT PRESENT'],
     ['A$=("A"+("B"+("C"+("D"+"E"))))', 'FORMULA TOO COMPLEX'], ['PRNT', 'SYNTAX'], ['PRINT)', 'SYNTAX'], ['TI=5', 'SYNTAX'],
     ['INPUT A', 'ILLEGAL DIRECT'], ['PRINT CHR$(256)', 'ILLEGAL QUANTITY'], ['PRINT ASC("")', 'ILLEGAL QUANTITY'],
   ];

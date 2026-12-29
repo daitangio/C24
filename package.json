@@ -1,6 +1,6 @@
 {
   "name": "c24",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "private": true,
   "description": "Emulatore del C24, un computer immaginario del 1988 con chip video ispirato alla S-PPU",
   "license": "MIT",
@@ -14,6 +14,7 @@
     "build": "node strumenti/costruisci-pagina.ts",
     "start": "npm run build && node strumenti/server.ts",
     "basic": "node strumenti/basic.ts",
+    "esempi": "node strumenti/costruisci-esempi.ts",
     "rom": "node strumenti/costruisci-rom.ts",
     "prova-cpu": "node strumenti/prova-cpu.ts"
   },

@@ -253,6 +253,7 @@ error_base:
         stretto
         phx
         jsr     banchi
+        jsr     IORELE                  ; il messaggio va sullo schermo
         jsr     CRDO
         lda     #'?'
         jsr     OUTDO
@@ -411,20 +412,40 @@ LNKPRG: largo
 
 ; Legge una riga in BUF. Rende [Y,X] = BUF - 1, da dare a TXTPTR.
 INLIN:  ldx     #0
-:       jsl     K_CHRIN
+@uno:   jsl     K_CHRIN
+        jcs     ERRFILE
         cmp     #13
         beq     @fine
         cpx     #BUFLEN
-        bcs     :-
+        bcs     @lunga
         sta     f:BUFL,x
         inx
-        bra     :-
+        bra     @uno
+@lunga: lda     CHANNL
+        beq     @uno
+        errore  ERRLS
 @fine:  lda     #0
         sta     f:BUFL,x
         ldxyi   BUF-1
+        lda     CHANNL
+        bne     CRRTS
 CRDO:   lda     #13
-OUTDO:  jsl     K_CHROUT                ; conserva tutti i registri
-        rts
+        bit     CHANNL                  ; da 128 in su anche un avanzamento di riga
+        bpl     OUTDO
+        jsr     OUTDO
+        lda     #10
+; Conserva tutti i registri. Nei file un errore ferma il programma.
+OUTDO:  jsl     K_CHROUT
+        php
+        pha
+        lda     CHANNL
+        beq     :+
+        lda     2,s
+        lsr
+        jcs     FERMATO
+:       pla
+        plp
+CRRTS:  rts
 
 ; Cerca la riga LINNUM. C = 1 se c'è e LOWTR ne è l'indirizzo; altrimenti LOWTR è
 ; quello della prima riga con numero più grande.
@@ -462,20 +483,16 @@ RUNC:   ldwdi   TXTTAB-1
         lda     #0
 ; CLR
 CLEAR:  bne     STKRTS
-CLEARC: largo
+CLEARC: jsl     K_CLALL
+        stz     CHANNL
+        largo
         lda     #MEMSIZ
         sta     FRETOP
         lda     #VARTAB
         sta     ARYTAB
         sta     STREND
-        ldx     #252                    ; dimentica le destinazioni dei salti
-:       stz     a:CACHE,x
-        dex
-        dex
-        dex
-        dex
-        bpl     :-
         stretto
+        jsr     SCORDA
         jsr     RESTOR
 ; Azzera pile e descrittori temporanei. CONT non è più possibile.
 STKINI: ldx     #<TEMPST
@@ -493,6 +510,17 @@ STKINI: ldx     #<TEMPST
         stz     OLDTXT+1
         stz     SUBFLG
 STKRTS: rts
+
+SCORDA: largo                           ; dimentica le destinazioni dei salti
+        ldx     #252
+:       stz     a:CACHE,x
+        dex
+        dex
+        dex
+        dex
+        bpl     :-
+        stretto
+        rts
 
 ; --- LIST ---------------------------------------------------------------------------
 LIST:   bcc     GOLST
@@ -1136,8 +1164,13 @@ COLONNA:
         plx
         rts
 
-; Come nel V2, dopo un numero si va avanti di un posto senza cancellarlo.
-OUTSPC: lda     #29
+; Come nel V2, dopo un numero si va avanti di un posto senza cancellarlo. Nei file va
+; uno spazio.
+OUTSPC: lda     CHANNL
+        beq     :+
+        lda     #' '
+        jmp     OUTDO
+:       lda     #29
         jmp     OUTDO
 
 ; Scrive il testo in [Y,A] del banco delle variabili, chiuso da uno zero.
@@ -1173,21 +1206,34 @@ TRMNOK: lda     INPFLG
 GETDTL: ldwd    DATLIN                  ; l'errore è nella riga del DATA
 STCURL: stwd    CURLIN
         jmp     SNERR
-DOAGIN: scrivi  TRYAGN
+DOAGIN: lda     CHANNL
+        beq     :+
+        errore  ERRBD
+:       scrivi  TRYAGN
         ldwd    OLDTXT
         stwd    TXTPTR
         rts
 
 GET:    jsr     ERRDIR
         cmp     #'#'
-        jeq     DISP
-        lda     #0
+        bne     :+
+        jsr     CHRGET
+        jsr     INGRESSO
+:       lda     #0
         sta     f:BUFL+1
         ldxyi   BUF+1
         lda     #64
-        jmp     INPCO1
+        jsr     INPCO1
+        bra     IODONE
 
-INPUTN: jmp     DISP
+INPUTN: jsr     INGRESSO
+        jsr     NOTQTI
+IODONE: lda     CHANNL
+        beq     IORTS
+IORELE: jsl     K_CLRCHN                ; di nuovo tastiera e schermo
+        stz     CHANNL
+IORTS:  rts
+
 INPUT:  cmp     #34
         bne     NOTQTI
         jsr     STRTXT
@@ -1196,11 +1242,19 @@ INPUT:  cmp     #34
 NOTQTI: jsr     ERRDIR
         lda     #','
         sta     f:BUFL-1
-        jsr     QINLIN
+GETAGN: jsr     QINLIN
         lda     f:BUFL
         bne     INPCON
-        jmp     DATA                    ; solo RETURN: le variabili non cambiano
-QINLIN: lda     #'?'
+        lda     CHANNL
+        jeq     DATA                    ; solo RETURN: le variabili non cambiano
+        jsl     K_READST                ; una riga vuota di un file si salta
+        and     #64
+        beq     GETAGN
+        ldxyi   BUF-1
+        bra     INPCON
+QINLIN: lda     CHANNL
+        jne     INLIN
+        lda     #'?'
         jsr     OUTDO
         jsr     OUTSPC
         jmp     INLIN
@@ -1221,14 +1275,21 @@ INLOOP: jsr     PTRGET
         bne     DATBK1
         bit     INPFLG
         bvc     QDATA
+        ldx     CHANNL
+        clc
         jsl     K_GETIN
-        sta     f:BUFL
+        bcc     :+
+        cpx     #0
+        jne     ERRFILE
+:       sta     f:BUFL
         ldxyi   BUF-1
         bra     DATBK
 QDATA:  bmi     DATLOP
+        lda     CHANNL
+        bne     :+
         lda     #'?'
         jsr     OUTDO
-        jsr     QINLIN
+:       jsr     QINLIN
 DATBK:  stxy    TXTPTR
 DATBK1: jsr     CHRGET
         bit     VALTYP
@@ -1304,6 +1365,8 @@ VAREND: ldwd    INPPTR
 VARY0:  tax                             ; resta qualcosa che nessuno ha chiesto?
         lda     f:BUFL,x
         beq     INPRTS
+        lda     CHANNL
+        bne     INPRTS
         scrivi  EXIGNT
 INPRTS: rts
 
@@ -1599,11 +1662,11 @@ GOOOOO: jsr     SPECIALE
         ldx     #160
         sec
         jmp     FLOATB
-QSTATV: cmp     #'S'                    ; ST: nessun errore, finché non c'è il nastro
+QSTATV: cmp     #'S'                    ; ST, lo stato dell'ultima lettura o scrittura
         bne     GOMOVF
         cpy     #'T'
         bne     GOMOVF
-        lda     #0
+        jsl     K_READST
         jmp     FLOAT
 GOMOVF: ldwd    FACMO
         jmp     MOVFM

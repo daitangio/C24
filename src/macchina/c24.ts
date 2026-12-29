@@ -6,8 +6,9 @@
 
 import Cpu65816 from '../cpu/cpu65816.ts';
 import { PPU } from '../chip/ppu.ts';
-import { Cia } from '../chip/cia.ts';
+import { Cia, CIA } from '../chip/cia.ts';
 import { ACCESSI_PER_LINEA, type Standard } from '../chip/parametri.ts';
+import { Registratore } from './registratore.ts';
 import { Tastiera } from './tastiera.ts';
 
 export const CICLI_CPU_PER_LINEA = ACCESSI_PER_LINEA;
@@ -16,6 +17,9 @@ export const CICLI_CPU_PER_LINEA = ACCESSI_PER_LINEA;
 const QUARZO: Record<Standard, number> = { NTSC: 28_636_364, PAL: 28_375_160 };
 const PERIODI_CPU = 10;
 const PERIODI_LENTI: Record<Standard, number> = { NTSC: 28, PAL: 29 };
+
+// CIA 2, porta A: scrittura del nastro, contatto dei tasti (0 = premuto), motore (0 = acceso).
+const NASTRO = { SCRITTURA: 1, TASTO: 2, MOTORE: 4 } as const;
 
 export interface Opzioni {
   rom: Uint8Array;
@@ -28,6 +32,7 @@ export class C24 {
   readonly ppu: PPU;
   readonly cpu: Cpu65816;
   readonly tastiera = new Tastiera();
+  readonly registratore: Registratore;
   readonly cia1: Cia;
   readonly cia2: Cia;
 
@@ -52,8 +57,10 @@ export class C24 {
     this.inserisci(cartuccia);
     this.ppu = new PPU(this.ram, { standard });
     this.lento = PERIODI_LENTI[standard];
-    this.cia1 = new Cia(QUARZO[standard] / this.lento, this.tastiera.piedini);
-    this.cia2 = new Cia(QUARZO[standard] / this.lento);
+    const frequenza = QUARZO[standard] / this.lento;
+    this.cia1 = new Cia(frequenza, this.tastiera.piedini);
+    this.cia2 = new Cia(frequenza, (a, b) => [this.registratore.tastoGiu ? a & ~NASTRO.TASTO : a, b]);
+    this.registratore = new Registratore(frequenza, () => this.cia1.fronteFlag());
     this.cpu = new Cpu65816({
       read: (indirizzo) => this.leggi(indirizzo),
       write: (indirizzo, valore) => this.scrivi(indirizzo, valore),
@@ -75,6 +82,7 @@ export class C24 {
     this.ppu.reg[0] = 0;
     this.cia1.reset();
     this.cia2.reset();
+    this.lineeNastro();
     this.cpu.reset();
   }
 
@@ -86,6 +94,7 @@ export class C24 {
       this.fase -= this.lento;
       this.cia1.clock();
       this.cia2.clock();
+      this.registratore.clock();
     }
     if (++this.ciclo === CICLI_CPU_PER_LINEA) {
       this.ciclo = 0;
@@ -141,7 +150,16 @@ export class C24 {
     if (!dispositivoLento(indirizzo)) return;
     this.sincronizza();
     if (indirizzo < 0xdc00) this.sid[indirizzo & 0x3f] = valore;
-    else (indirizzo < 0xdd00 ? this.cia1 : this.cia2).scrivi(indirizzo & 0xf, valore);
+    else if (indirizzo < 0xdd00) this.cia1.scrivi(indirizzo & 0xf, valore);
+    else {
+      this.cia2.scrivi(indirizzo & 0xf, valore);
+      if ((indirizzo & 0xd) === 0) this.lineeNastro(); // PRA o DDRA
+    }
+  }
+
+  private lineeNastro(): void {
+    const a = this.cia2.leggi(CIA.PRA);
+    this.registratore.linee((a & NASTRO.MOTORE) === 0, (a & NASTRO.SCRITTURA) !== 0);
   }
 
   // Una istruzione, dopo l'eventuale interrupt.

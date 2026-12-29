@@ -184,6 +184,8 @@ test('CINT prepara font, metà inversa, palette e sprite nascosti', () => {
 
 test('le voci conservano i registri di chi chiama, a 8 e a 16 bit', () => {
   const p = new Prova().soloKernal();
+  // Con questi registri il dispositivo è il 2, che non c'è: le voci dei file danno errore.
+  const errori: Partial<Record<Voce, number>> = { OPEN: 5, CHKIN: 3, CHKOUT: 3, LOAD: 5, SAVE: 5 };
   for (const [m, xf] of [[false, false], [true, false], [false, true], [true, true]]) {
     for (const voce of VOCI) {
       if (voce === 'CHRIN') continue;
@@ -191,7 +193,8 @@ test('le voci conservano i registri di chi chiama, a 8 e a 16 bit', () => {
       const cpu = p.chiama(voce, ingresso);
       const contesto = `${voce} m=${m} xf=${xf}`;
       assert.deepEqual([cpu.m, cpu.xf, cpu.i, cpu.d, cpu.dbr], [m, xf, true, 0x1234, 0x05], contesto);
-      if (voce !== 'GETIN' && voce !== 'RDTIM') assert.equal(cpu.a, 0x0241, contesto);
+      assert.equal(cpu.c, voce in errori, contesto);
+      if (!['GETIN', 'RDTIM', 'READST'].includes(voce)) assert.equal(cpu.a, errori[voce] ?? 0x0241, contesto);
       if (voce !== 'RDTIM') assert.equal(cpu.x, ingresso.x, contesto);
       assert.equal(cpu.y, 0x34, contesto);
     }
@@ -439,6 +442,71 @@ test('CURSOR e STROUT', () => {
   p.quadri(3);
   p.chiama('CURSOR');
   assert.equal(p.riga(1), '!');
+});
+
+test('file dello schermo e della tastiera con le voci del Kernal', () => {
+  const p = new Prova().soloKernal().stampa(PULISCI);
+  const apri = (a: number, x: number, y = 0) => {
+    p.chiama('SETLFS', { a, x, y });
+    return p.chiama('OPEN');
+  };
+  assert.equal(apri(5, 3).c, false);
+  assert.equal(apri(6, 0).c, false);
+  assert.deepEqual([apri(5, 3).c, p.chiama('OPEN').a], [true, 2], 'già aperto');
+  assert.equal(p.chiama('CHKOUT', { a: 0x1234, x: 5 }).a, 0x1234);
+  p.stampa('CIAO');
+  assert.equal(p.chiama('CHKOUT', { x: 6 }).a, 7, 'la tastiera non è un\'uscita');
+  assert.equal(p.chiama('CHKIN', { x: 6 }).c, false);
+  assert.deepEqual(p.leggiRiga('SI\n'), [...'SI'].map(codiceKernal));
+  p.chiama('CLOSE', { a: 5 });
+  assert.equal(p.chiama('CHKOUT', { x: 5 }).a, 3, 'chiuso');
+  assert.equal(p.chiama('CHKIN', { x: 6 }).c, false, 'gli altri restano');
+  p.chiama('CLALL');
+  assert.equal(p.chiama('CHKIN', { x: 6 }).a, 3);
+  for (let i = 1; i <= 10; i++) assert.equal(apri(i, 3).c, false);
+  assert.equal(apri(11, 3).a, 1, 'troppi file');
+  assert.equal(p.riga(0), 'ciaosi');
+});
+
+test('SAVE e LOAD con le voci del Kernal, in un banco qualsiasi', () => {
+  const p = new Prova().soloKernal();
+  const { ram, registratore } = p.m;
+  const nome = [...'BLOCCO'].map(codiceKernal);
+  ram.set(nome, 0x050000);
+  const prepara = (y: number) => {
+    p.chiama('SETMSG', { a: 0 });
+    p.chiama('SETLFS', { a: 1, x: 1, y });
+    p.chiama('SETNAM', { a: nome.length, x: 0, y: 5 });
+  };
+  const dati = Uint8Array.from({ length: 300 }, (_, i) => i * 37);
+  ram.set(dati, 0x07fe00);
+  registratore.inserisci([]);
+  registratore.premi('REC');
+  prepara(0);
+  assert.deepEqual([p.chiama('SAVE', { a: 0xfe00, x: 0xfe00, y: 7 }).a, p.m.cpu.c], [14, true], 'niente da registrare');
+  assert.equal(p.chiama('SAVE', { a: 0xfe00, x: 0xff2c, y: 7 }).c, false);
+  registratore.ferma();
+  registratore.riavvolgi();
+  registratore.premi('PLAY');
+  const { c, x, y } = p.chiama('LOAD', { a: 0, x: 0x4000, y: 9 });
+  assert.deepEqual([c, x, y], [false, 0x4000 + 300, 9]);
+  assert.deepEqual(ram.slice(0x094000, 0x094000 + 300), dati);
+  // Il confronto trova un byte diverso e non cambia la memoria.
+  for (const [cambia, stato] of [[0, 0], [1, 16]]) {
+    registratore.ferma();
+    registratore.riavvolgi();
+    registratore.premi('PLAY');
+    ram[0x094010] ^= cambia;
+    const prima = ram[0x094010];
+    p.chiama('LOAD', { a: 1, x: 0x4000, y: 9 });
+    assert.equal(p.chiama('READST').a & 0x10, stato);
+    assert.equal(ram[0x094010], prima);
+  }
+  // Oltre la fine del banco non si carica.
+  registratore.ferma();
+  registratore.riavvolgi();
+  registratore.premi('PLAY');
+  assert.deepEqual([p.chiama('LOAD', { x: 0xff00, y: 9 }).c, p.m.cpu.a], [true, 16]);
 });
 
 test('COLOR cambia un inchiostro o tutto lo sfondo', () => {

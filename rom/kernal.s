@@ -9,6 +9,7 @@
 
         .p816
         .smart  off
+        .macpack longbranch
         .include "dati/kernal.inc"
         .include "dati/basic.inc"
         .import error_base, main_base, crunch_base, lista_base, gone_base, eval_base, usr_base
@@ -29,8 +30,10 @@ CIA1_PRA      = $DC00
 CIA1_PRB      = $DC01
 CIA1_DDRA     = $DC02
 CIA1_TA       = $DC04
+CIA1_TB       = $DC06
 CIA1_ICR      = $DC0D
 CIA1_CRA      = $DC0E
+CIA1_CRB      = $DC0F
 CIA2_PRA      = $DD00
 CIA2_DDRA     = $DD02
 CIA2_ICR      = $DD0D
@@ -57,12 +60,17 @@ LAMPEGGIO     = 20              ; tempi in sessantesimi di secondo
 RITARDO       = 24              ; prima di ripetere un tasto
 OGNI          = 4               ; tra una ripetizione e l'altra
 MAX_TASTI     = 10
+MAX_FILE      = 10
 
 ; ---------------------------------------------------------------------------
         .segment "PAGINA" : zeropage
 
 tasto_stop:  .res 2             ; K_STKEY: bit 7 a 1 mentre RUN/STOP è premuto
+a_disp:      .res 2             ; K_DFLTO: dispositivo di uscita, 0 o 3 per lo schermo
+da_disp:     .res 2             ; K_DFLTN: dispositivo di ingresso
+        .assert da_disp + PAGINA = K_DFLTN, lderror, "K_DFLTN fuori posto"
         .assert tasto_stop + PAGINA = K_STKEY, lderror, "K_STKEY fuori posto"
+        .assert a_disp + PAGINA = K_DFLTO, lderror, "K_DFLTO fuori posto"
 
 schermo:                        ; azzerato da CINT
 carattere:   .res 2
@@ -106,6 +114,54 @@ tmp2:        .res 2
 tmp3:        .res 2
 testo:       .res 4
 testo2:      .res 4
+
+; File
+stato:       .res 2             ; READST
+messaggi:    .res 2
+n_file:      .res 2
+f_numeri:    .res MAX_FILE
+f_disp:      .res MAX_FILE
+lfs_file:    .res 2
+lfs_disp:    .res 2
+lfs_sec:     .res 2
+nome:        .res 4
+nome_l:      .res 2
+
+; Nastro
+n_blocco:    .res 2             ; motore fermo finché il tasto non si alza
+n_sp:        .res 2             ; stack a cui tornare con STOP...
+n_sp2:       .res 2             ; ...e allo scadere di n_limite
+n_limite:    .res 2
+n_dove:      .res 4             ; dati del blocco e loro lunghezza
+n_lung:      .res 2
+n_verifica:  .res 2
+n_fretta:    .res 2
+n_cerca:     .res 2
+n_stato:     .res 2
+n_copia:     .res 2
+n_posto:     .res 2
+n_soglia0:   .res 2             ; differenza minima tra i due impulsi di un bit
+n_passo:     .res 2             ; tempo di un byte
+nf_posto:    .res 2             ; prossimo carattere del file di dati
+n_conti:                        ; azzerati a ogni blocco
+n_errori:    .res 2
+n_prossimo:  .res 2
+n_rimasti:   .res 2
+n_diversi:   .res 2
+n_eccesso:   .res 2
+n_passata:   .res 2
+n_somma:     .res 2             ; byte di controllo
+n_xor:       .res 2             ; XOR di quelli letti finora
+n_conti_fine:
+
+; Con il nastro in moto non si scrive sullo schermo: queste ne usano le variabili.
+n_byte       = tmp
+n_conta      = tmp2
+n_icr        = tmp3
+n_tempo      = testo
+n_breve      = testo + 2
+n_soglia1    = testo2
+n_soglia2    = testo2 + 2
 
 ; ---------------------------------------------------------------------------
 ; Ingresso e uscita delle voci. Dopo "entra" i registri di chi chiama stanno
@@ -160,6 +216,18 @@ S_P = 10
         voce    K_COLOR, k_color
         voce    K_RDTIM, k_rdtim
         voce    K_SETTIM, k_settim
+        voce    K_SETLFS, k_setlfs
+        voce    K_SETNAM, k_setnam
+        voce    K_SETMSG, k_setmsg
+        voce    K_READST, k_readst
+        voce    K_OPEN, k_open
+        voce    K_CLOSE, k_close
+        voce    K_CHKIN, k_chkin
+        voce    K_CHKOUT, k_chkout
+        voce    K_CLRCHN, k_clrchn
+        voce    K_CLALL, k_clall
+        voce    K_LOAD, k_load
+        voce    K_SAVE, k_save
         .repeat 64 - N_VOCI
         jml     assente
         .endrepeat
@@ -235,6 +303,9 @@ riparti:
         jsr     ingressi
         jsr     video
         jsr     accendi
+        stz     n_file
+        stz     da_disp
+        stz     a_disp
         cli
         jml     B_WARM
 
@@ -316,6 +387,7 @@ ingressi:
         lda     #$0000
         sta     CIA1_CRA                ; timer fermi
         sta     CIA2_CRA
+        lda     #MOTORE_FERMO
         sta     CIA2_PRA
         lda     #$00FF                  ; A in uscita, B in ingresso
         sta     CIA1_DDRA
@@ -531,26 +603,38 @@ metti_colore:                           ; conserva A e X
         rts
 
 ; ---------------------------------------------------------------------------
-; CHROUT: scrive il carattere A.
+; CHROUT: scrive il carattere A nel dispositivo di uscita.
 k_chrout:
         entra
         and     #$00FF
+        ldx     a_disp
+        dex
+        beq     @nastro
         jsr     scrivi_uno
-        jmp     uscita
+        ldx     a_disp
+        beq     :+
+        jmp     uscita_ok
+:       jmp     uscita
+@nastro:
+        jsr     scrivi_carattere
+        bcs     :+
+        jmp     uscita_ok
+:       jmp     uscita_errore
 
 ; STROUT: scrive il testo all'indirizzo A del banco X, fino a uno zero.
 k_strout:
         entra
-        sta     testo
-        stx     testo + 2
-        ldy     #0
-:       lda     [testo],y
+        txy
+        tax
+:       sty     testo + 2               ; CHROUT può cambiare il puntatore
+        stx     testo
+        lda     [testo]
         and     #$00FF
         beq     :+
-        phy
-        jsr     scrivi_uno
-        ply
-        iny
+        jsl     K_CHROUT
+        inx
+        bne     :-
+        iny                             ; il testo continua nel banco seguente
         bra     :-
 :       jmp     uscita
 
@@ -1049,6 +1133,23 @@ lampeggia:                              ; dall'interrupt
 ; 13. Il cursore resta sulla riga: è chi chiama ad andare a capo.
 k_chrin:
         entra
+        lda     da_disp
+        beq     @tastiera
+        lsr
+        bne     @schermo
+        jsr     leggi_carattere
+        bcc     :+
+        jmp     uscita_errore
+:       sta     S_A,s
+        jmp     uscita_ok
+@schermo:                               ; dal cursore alla fine del testo
+        lda     lettura
+        bne     @prossimo
+        jsr     cella_cursore
+        stx     leggi_ora
+        inc     lettura
+        bra     @limite
+@tastiera:
         lda     lettura
         bne     @prossimo
         lda     riga
@@ -1090,6 +1191,7 @@ k_chrin:
         lda     tmp3
         jsr     per_riga
 :       sta     leggi_ora
+@limite:
         jsr     fine_testo              ; senza gli spazi in fondo
         tax
 :       lda     f:MAPPA,x
@@ -1118,7 +1220,7 @@ k_chrin:
         stz     virgolette
         lda     #13
 :       sta     S_A,s
-        jmp     uscita
+        jmp     uscita_ok
 
 ; Codice del carattere nella cella X. Le lettere inverse tra virgolette tornano
 ; codici di controllo.
@@ -1168,8 +1270,20 @@ rileggi:
 ; GETIN: toglie un carattere dal buffer di tastiera. A = 0 e Z = 1 se è vuoto.
 k_getin:
         entra
+        lda     da_disp
+        dec
+        beq     @nastro
         jsr     prendi
         sta     S_A,s
+        jmp     uscita_z
+@nastro:
+        jsr     leggi_carattere
+        bcc     :+
+        jmp     uscita_errore
+:       sta     S_A,s
+        lda     S_P,s
+        and     #$FFFE
+        sta     S_P,s
         jmp     uscita_z
 
 aspetta_tasto:
@@ -1272,19 +1386,10 @@ irq_base:
         rep     #$20
         .a16
         bcc     @altro
-        inc     orologio
-        bne     :+
-        inc     orologio + 2
-:       lda     orologio + 2
-        cmp     #.hiword(GIORNO)
-        bcc     :+
-        lda     orologio
-        cmp     #.loword(GIORNO)
-        bcc     :+
-        stz     orologio
-        stz     orologio + 2
-:       jsr     lampeggia
+        jsr     avanza_orologio
+        jsr     lampeggia
         jsr     tastiera
+        jsr     registratore
         bra     fine_interrupt
 @altro: sep     #$20                    ; chip video: la lettura annulla la richiesta
         .a8
@@ -1298,6 +1403,20 @@ fine_interrupt:
         plx
         pla
         rti
+
+avanza_orologio:                        ; conserva X e Y
+        inc     orologio
+        bne     :+
+        inc     orologio + 2
+:       lda     orologio + 2
+        cmp     #.hiword(GIORNO)
+        bcc     :+
+        lda     orologio
+        cmp     #.loword(GIORNO)
+        bcc     :+
+        stz     orologio
+        stz     orologio + 2
+:       rts
 
 ; RESTORE: con RUN/STOP riparte, da solo non fa nulla.
 nmi_base:
@@ -1489,6 +1608,9 @@ accoda:                                 ; tasto alla posizione Y; A a 8 bit
 @fatto: sep     #$20
         .a8
         rts
+
+; ---------------------------------------------------------------------------
+        .include "file.s"
 
 ; ---------------------------------------------------------------------------
 ; Tabelle. Quelle in dati/ le prepara strumenti/costruisci-rom.ts.

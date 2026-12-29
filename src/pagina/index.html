@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <title>Emulatore C24</title>
 <meta name="viewport" content="width=device-width">
-<meta name="description" content="Emulatore del C24, un computer immaginario del 1988. Passo 4: il BASIC 2.5.">
+<meta name="description" content="Emulatore del C24, un computer immaginario del 1988. Con BASIC 2.5 e registratore a nastro.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Michroma&display=swap">
 <link rel="stylesheet" href="stile.css">
 </head>
 <body>
 <header>
   <h1>C24</h1>
-  <p>Emulatore, passo 4: il BASIC</p>
+  <p>Emulatore, con BASIC e nastro</p>
 </header>
 
 <main>
@@ -24,6 +24,26 @@
   </div>
 
   <div class="speciali" id="speciali" role="group" aria-label="Tasti speciali del C24"></div>
+
+  <section class="registratore" id="registratore" aria-labelledby="titolo-nastro">
+    <div class="sportello">
+      <h2 id="titolo-nastro">Registratore</h2>
+      <b id="contatore">0:00</b>
+    </div>
+    <div class="tasti-nastro" id="tasti-nastro" role="group" aria-label="Tasti del registratore"></div>
+    <p id="stato-nastro" role="status"></p>
+    <p id="contenuto-titolo"></p>
+    <div class="contenuto" id="contenuto" role="group" aria-labelledby="contenuto-titolo"></div>
+    <div class="comandi">
+      <button id="apri" type="button">Apri un file</button>
+      <button id="scarica" type="button">Scarica il nastro</button>
+      <button id="vuoto" type="button">Nastro vuoto</button>
+      <button id="esempi" type="button">Nastro di esempi</button>
+      <button id="rimetti" type="button" hidden>Rimetti quello di prima</button>
+      <label><input id="corri" type="checkbox" checked> Accelera quando il nastro gira</label>
+    </div>
+    <input id="file-nastro" type="file" hidden>
+  </section>
 
   <div class="scene" role="group" aria-label="Scena" id="scene"></div>
   <p id="testo"></p>
@@ -57,7 +77,12 @@
       <div><dt>$D020, HEX$(n)</dt><dd>numeri esadecimali, fino a $FFFFFF</dd></div>
       <div><dt>RENUMBER</dt><dd>rinumera il programma e i suoi salti</dd></div>
     </dl>
-    <p>Per ora i programmi non si possono salvare: LOAD e SAVE arrivano con il registratore a nastro.</p>
+  </section>
+
+  <section>
+    <h2>Salvare e caricare</h2>
+    <p>Scrivi SAVE "NOME", poi premi Rec quando il C24 lo chiede. Per caricare riavvolgi, scrivi LOAD e premi Play. I tasti del registratore fanno girare il nastro solo se il motore è acceso, come nel C64. Il nastro resta in questo browser anche quando chiudi la pagina.</p>
+    <p>Con Apri un file puoi mettere un nastro del C64 (.tap), un programma (.prg) o un listato. Scarica il nastro prepara uno ZIP con il nastro e i suoi programmi.</p>
   </section>
 
   <section>

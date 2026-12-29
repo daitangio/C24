@@ -33,6 +33,7 @@ CLMWID  = 10
 PI      = 255
 FORSIZ  = 18                    ; voci della pila di FOR, GOSUB e DO
 GOSSIZ  = 5
+LUNG_NOME = 187                 ; quanto entra in una testata del nastro
 
 ENDTK   = $80
 FORTK   = $81
@@ -73,7 +74,6 @@ BEGITK  = $18
 BENDTK  = $19
 
 ; --- Errori, con i numeri del V2 e del 7.0 ----------------------------------
-ERRDEV  = 5
 ERRNF   = 10
 ERRSN   = 11
 ERRRG   = 12
@@ -88,10 +88,12 @@ ERRDV0  = 20
 ERRID   = 21
 ERRTM   = 22
 ERRLS   = 23
-ERRBD   = 24
+ERRBD   = 24                    ; dati sbagliati in un file
 ERRST   = 25
 ERRCN   = 26
 ERRUF   = 27
+ERRVER  = 28
+ERRLO   = 29
 ERRLD   = 31                    ; LOOP senza DO
 ERRNL   = 32                    ; DO senza LOOP
 ERRNB   = 33                    ; BEGIN senza BEND
@@ -283,6 +285,11 @@ T3:     .res 2
 T4:     .res 2
 T5:     .res 2
 SALTO:  .res 3                  ; destinazione a 24 bit
+CHANNL: .res 1                  ; file di PRINT#, INPUT#, GET# e CMD, 0 se nessuno
+FILEF:  .res 1                  ; parametri di OPEN, CLOSE, LOAD, SAVE e VERIFY
+DISPF:  .res 1
+SECF:   .res 1
+VERCK:  .res 1                  ; 1 per VERIFY
 FINE_ZERO:
         .assert FINE_ZERO <= $80, error, "da $80 in su la pagina zero è dei programmi"
 
@@ -294,6 +301,7 @@ TEMPF1: .res 5
 TEMPF2: .res 5
 TEMPF3: .res 5
 RNDX:   .res 5
+NOMEF:  .res LUNG_NOME
 PAGTMP  = VPAG                  ; pagina di TEMPST
 
 ; --- Tabelle copiate nel banco delle variabili --------------------------------
@@ -325,9 +333,9 @@ N32768: .byte   $90, $80, $00, $00, $00
         .segment "BASIC"
 STMDSP: .addr   END-1, FOR-1, NEXT-1, DATA-1, INPUTN-1, INPUT-1, DIM-1, READ-1
         .addr   LET-1, GOTO-1, RUN-1, IF-1, RESTOR-1, GOSUB-1, RETURN-1, REM-1
-        .addr   STOP-1, ONGOTO-1, FNWAIT-1, DISP-1, DISP-1, DISP-1, DEF-1, POKE-1
-        .addr   DISP-1, PRINT-1, CONT-1, LIST-1, CLEAR-1, DISP-1, SYS-1, DISP-1
-        .addr   DISP-1, GET-1, SCRATH-1
+        .addr   STOP-1, ONGOTO-1, FNWAIT-1, LOAD-1, SAVE-1, VERIFY-1, DEF-1, POKE-1
+        .addr   PRINTN-1, PRINT-1, CONT-1, LIST-1, CLEAR-1, CMD-1, SYS-1, OPEN-1
+        .addr   CLOSE-1, GET-1, SCRATH-1
 FUNDSP: .addr   SGN, INT, ABS, USR, FRE, POS, SQR, RND, LOG, EXP, COS, SIN, TAN
         .addr   ATN, PEEK, LEN, STR, VAL, ASC, CHR, LEFT, RIGHT, MID
 
@@ -478,3 +486,4 @@ TITOLO: .byte   147, 13, " ", 18, 28, "   ", 158, "   ", 30, "   ", 159, "   ", 
         .byte   "   C24 BASIC 2.5   1024K RAM", 13, 13, 0
 LIBERI: .byte   " BYTES FOR PROGRAM,", 0
 LIBER2: .byte   " FOR VARIABLES", 13, 0
+FATTO_OK: .byte 13, "OK", 13, 0

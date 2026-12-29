@@ -33,6 +33,7 @@ const ICR_TA = 0x01;
 const ICR_TB = 0x02;
 const ICR_OROLOGIO = 0x04;
 const ICR_SERIALE = 0x08;
+const ICR_FLAG = 0x10;
 const ICR_IR = 0x80;
 
 // Livelli dei piedini delle porte A e B, dati quelli prodotti dalla CIA.
@@ -143,6 +144,9 @@ export class Cia {
     this.letta = null;
     this.orologioFermo = this.fronte = false;
   }
+
+  // Fronte in discesa sul piedino FLAG.
+  fronteFlag(): void { this.flag |= ICR_FLAG; }
 
   // Un ciclo del clock lento (circa 1 MHz).
   clock(): void {

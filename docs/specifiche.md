@@ -1,14 +1,14 @@
 # PPU ridotta: base di conoscenza
 
-Versione 0.17, esportata dal documento di lavoro il 29 dicembre 2026.
+Versione 0.18, esportata dal documento di lavoro il 29 dicembre 2026.
 
 ## In breve
 
-La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.17: i conti tornano sulla carta, e chip video, CPU, Kernal e BASIC girano in un emulatore. Mancano ancora SID, nastro e joystick.
+La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.18: i conti tornano sulla carta, e chip video, CPU, Kernal, BASIC e nastro girano in un emulatore. Mancano ancora SID e joystick.
 
-I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è il resto della macchina: nastro, SID e joystick.
+I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è il resto della macchina: SID e joystick.
 
-## Specifiche attuali (v0.17)
+## Specifiche attuali (v0.18)
 
 Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti che usano gli stessi pixel del testo.
 
@@ -36,7 +36,7 @@ Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti ch
 
 ### Schema a blocchi
 
-*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.17)*
+*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.18)*
 
 Chip\
 CPU 65C816 · scrive grafica e registri\
@@ -210,7 +210,7 @@ La ROM è da 200 ns, come quella della cartuccia. A 2,86 MHz un ciclo della CPU 
 | `$80:4400-$BFFF` | Libero | 31 KB |
 | `$80:C000-$FFFF` | Kernal | 16 KB |
 
-Le dimensioni sono limiti di progetto. Oggi il BASIC occupa 10,8 KB e il Kernal circa 3. Nello spazio libero c’è una dimostrazione in linguaggio macchina da circa 10 KB, che si avvia con `SYS $804400`.
+Le dimensioni sono limiti di progetto. Oggi il BASIC occupa 11,4 KB e il Kernal 5,8. Nello spazio libero c’è una dimostrazione in linguaggio macchina da circa 10 KB, che si avvia con `SYS $804400`.
 
 ### Kernal
 
@@ -220,15 +220,15 @@ Le dimensioni sono limiti di progetto. Oggi il BASIC occupa 10,8 KB e il Kernal 
 
 #### Routine (proposta)
 
-Ogni voce si chiama con `JSL` e con registri da 8 o 16 bit. Conserva tutti i registri, tranne quelli in cui restituisce un valore. Le voci libere tornano con C = 1.
+Ogni voce si chiama con `JSL` e con registri da 8 o 16 bit. Conserva tutti i registri, tranne quelli in cui restituisce un valore. Le voci libere tornano con C = 1. Anche le voci dei file in caso di errore danno C = 1, con in A il numero del messaggio del BASIC, oppure 0 se si è premuto RUN/STOP.
 
 | Indirizzo | Nome | Funzione |
 | --- | --- | --- |
 | `$FE00` | `CINT` | Rimette schermo, font, palette e sprite come all’accensione |
 | `$FE04` | `IOINIT` | Prepara CIA, SID e tastiera e avvia l’interrupt a 60 Hz |
 | `$FE08` | `RESTOR` | Rimette i vettori in RAM |
-| `$FE0C` | `CHROUT` | Scrive il carattere in A |
-| `$FE10` | `CHRIN` | Fa scrivere una riga, poi la restituisce in A un carattere per volta. L’ultimo è 13 |
+| `$FE0C` | `CHROUT` | Scrive il carattere in A sullo schermo, o nel file scelto con CHKOUT |
+| `$FE10` | `CHRIN` | Fa scrivere una riga, poi la restituisce in A un carattere per volta. L’ultimo è 13. Dopo CHKIN legge dal file |
 | `$FE14` | `GETIN` | Toglie un tasto dal buffer. Dà A = 0 se è vuoto |
 | `$FE18` | `STOP` | Dà Z = 1 se RUN/STOP è premuto |
 | `$FE1C` | `STROUT` | Scrive il testo all’indirizzo A del banco X, fino a uno zero |
@@ -237,11 +237,23 @@ Ogni voce si chiama con `JSL` e con registri da 8 o 16 bit. Conserva tutti i reg
 | `$FE28` | `COLOR` | Mette il colore A nella voce X della palette. Con X = 128 cambia lo sfondo |
 | `$FE2C` | `RDTIM` | Legge l’orologio in sessantesimi di secondo: 16 bit bassi in A, il resto in X |
 | `$FE30` | `SETTIM` | Regola l’orologio |
+| `$FE34` | `SETLFS` | Sceglie file A, dispositivo X e indirizzo secondario Y |
+| `$FE38` | `SETNAM` | Sceglie il nome: A caratteri all’indirizzo X del banco Y |
+| `$FE3C` | `SETMSG` | Con A = 0 toglie i messaggi, tranne quelli che chiedono di premere un tasto |
+| `$FE40` | `READST` | Dà in A lo stato, con gli stessi bit di ST |
+| `$FE44` | `OPEN` | Apre il file di SETLFS e SETNAM |
+| `$FE48` | `CLOSE` | Chiude il file A |
+| `$FE4C` | `CHKIN` | Fa leggere CHRIN e GETIN dal file X |
+| `$FE50` | `CHKOUT` | Fa scrivere CHROUT nel file X |
+| `$FE54` | `CLRCHN` | Torna a tastiera e schermo |
+| `$FE58` | `CLALL` | Come CLRCHN, e dimentica i file aperti |
+| `$FE5C` | `LOAD` | Carica all’indirizzo X del banco Y e vi restituisce la fine. Con A = 1 confronta soltanto |
+| `$FE60` | `SAVE` | Registra i byte da A a X, escluso, del banco Y |
 
 #### Memoria e interrupt (proposta)
 
-- **Banco `$00`:** il Kernal ha una sua pagina diretta in `$0200-$02FF` e i vettori in `$0300-$03FF`. Lo stack scende da `$1FFF`. La pagina zero resta al BASIC e ai programmi. Il byte $0200 ha il bit 7 a 1 mentre RUN/STOP è premuto: basta leggerlo, senza chiamare STOP.
-- **Banco `$01`:** mappa in `$0000`, caratteri in `$1000`, tabella sprite in `$3000`, immagini da `$3400`.
+- **Banco** `$00`**:** il Kernal ha una sua pagina diretta in `$0200-$02FF`, i vettori e l’elenco dei file aperti in `$0300-$033F` e il buffer del nastro in `$0340-$03FF`. Lo stack scende da `$1FFF`. La pagina zero resta al BASIC e ai programmi. Il byte `$0200` ha il bit 7 a 1 mentre RUN/STOP è premuto: basta leggerlo, senza chiamare `STOP`.
+- **Banco** `$01`**:** mappa in `$0000`, caratteri in `$1000`, tabella sprite in `$3000`, immagini da `$3400`. Tra la mappa e i caratteri, in `$0FA0-$0FFF`, il nastro annota i byte sbagliati.
 - **Vettori in RAM:** 3 byte ciascuno, nell’ordine IRQ, NMI, BRK, `CHROUT`, `CHRIN`, `GETIN`, `STOP` per il Kernal e `ERROR`, `MAIN`, `CRUNCH`, `LIST`, `GONE`, `EVAL`, `USR` per il BASIC. Gli interrupt ci passano prima di salvare i registri, così un interrupt di linea può ancora agire nell’HBlank. Segue, in `$032A`, il puntatore alla tabella delle estensioni del BASIC.
 - **60 Hz:** il timer A della CIA 1 dà 60 interrupt al secondo in NTSC e in PAL, per orologio, cursore e tastiera. I flag del chip video, come la collisione, restano ai programmi.
 - **RUN/STOP con RESTORE:** rimette a posto il Kernal e torna al BASIC senza toccare il programma. `BRK` fa lo stesso.
@@ -298,7 +310,9 @@ I token sono quelli dei [BASIC 3.5 e 7.0](https://www.commodore.ca/manuals/funet
 - **Memoria:** programma nel banco `$02`, variabili e stringhe nel banco `$03`, 64 KB ciascuno. I puntatori restano a 16 bit, quindi il codice è compatto e veloce.
 - **Spazio per il linguaggio macchina:** il BASIC non tocca la pagina zero da `$80`, `$00:0400-$11FF`, `$03:0000-$00FF` e i banchi da `$04` a `$0E`.
 - **SYS:** il programma parte con registri a 16 bit, pagina diretta e banco dati 0. Torna al BASIC con `RTL`.
-- **Periferiche:** finché manca il nastro, `LOAD`, `SAVE`, `OPEN` e gli altri comandi per i file danno `?DEVICE NOT PRESENT ERROR`.
+- **Periferiche:** i dispositivi sono 0 tastiera, 1 nastro e 3 schermo; gli altri danno `?DEVICE NOT PRESENT ERROR`. I comandi per i file, da `LOAD` a `GET#`, funzionano come nel V2.
+- **LOAD:** i programmi BASIC vanno nel banco `$02`, anche quelli registrati con un C64. Dentro un programma, `LOAD` avvia quello nuovo e conserva le variabili.
+- **Linguaggio macchina da nastro:** `LOAD "NOME",1,1` lo mette nel banco `$00` all’indirizzo scritto sul nastro, ma solo in `$0400-$11FF` o `$2000-$CFFF`. Altrove dà `?OUT OF MEMORY ERROR`.
 - **Errori nuovi:** 31 `LOOP WITHOUT DO`, 32 `LOOP NOT FOUND`, 33 `BEND NOT FOUND`, 34 `LINE NUMBER TOO LARGE`.
 - **Velocità:** nell’emulatore il Creative Computing Benchmark dura 41 secondi, contro 1 minuto e 53 [del C64](https://awesome.ecosyste.ms/projects/github.com%2Frprouse%2F8bit-benchmarks), e dà lo stesso errore numerico, circa 0,00104. Una cache fuori dal testo ricorda le destinazioni dei salti e la pulizia delle stringhe ha tempo lineare.
 
@@ -313,15 +327,16 @@ I token sono quelli dei [BASIC 3.5 e 7.0](https://www.commodore.ca/manuals/funet
 
 | Parte | Byte |
 | --- | --- |
-| Interprete e funzioni del V2 | 6.772 |
+| Interprete e funzioni del V2 | 6.916 |
 | Numeri reali | 2.582 |
 | `DO`, `LOOP`, `EXIT`, `ELSE`, `BEGIN`, `BEND` | 435 |
 | `RENUMBER` | 644 |
+| File e nastro | 450 |
 | Estensioni su cartuccia | 287 |
 | Pulizia delle stringhe | 173 |
 | Esadecimali | 143 |
-| **Totale** | **11.036** |
-| Libero | 5.348 |
+| **Totale** | **11.630** |
+| Libero | 4.754 |
 
 Sono misure sulla ROM dell’emulatore. Mancano comandi per sprite e suono: si usano `POKE` o una cartuccia.
 
@@ -405,7 +420,7 @@ Il BASIC offre alle cartucce queste routine, da chiamare con `JSL`. [Un esempio 
 
 Il computer ha una porta nastro identica a quella del C64, un’uscita RGB analogica, una composita monocromatica, due SID in stereo, la tastiera e due porte joystick. Esiste in versione NTSC e PAL; dove non è indicato, i valori sono NTSC.
 
-*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.17)*
+*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.18)*
 
 CPU 65C816 · 2,86 MHz\
 ROM interna · 64 KB: Kernal e BASIC\
@@ -441,17 +456,19 @@ Connettore, tensioni, segnali e formato dei dati sono quelli del C64, quindi si 
 | --- | --- | --- |
 | A-1 | Massa | Alimentazione |
 | B-2 | +5 V | Alimentazione |
-| C-3 | Motore, circa 6 V | CIA 2, PA2, tramite transistor |
+| C-3 | Motore, circa 6 V | CIA 2, PA2, tramite transistor: 0 lo accende |
 | D-4 | Lettura | CIA 1, FLAG |
 | E-5 | Scrittura | CIA 2, PA0 |
-| F-6 | Tasto premuto | CIA 2, PA1 |
+| F-6 | Tasto premuto | CIA 2, PA1: 0 se premuto |
 
 Nel C64 motore, scrittura e tasto passano dalla porta interna del 6510. Il 65C816 non ce l’ha, quindi li gestisce la CIA 2.
 
 - **Impulsi:** 352, 512 e 672 µs, come [nel C64](https://www.pagetable.com/?p=964). I timer hanno lo stesso clock, quindi valgono gli stessi conteggi.
 - **Schermo:** può restare acceso durante la lettura, perché il chip video non ferma mai la CPU.
 - **Compatibilità:** i nastri del C64 si leggono. I programmi in BASIC V2 girano se non dipendono dall’hardware del C64; quelli in linguaggio macchina no.
-- **Software:** servono le routine nel Kernal e i comandi `LOAD`, `SAVE` e `VERIFY` nel BASIC.
+- **Durata:** un byte dura 9 ms e si registra due volte. Per 1 KB `SAVE` impiega 35 secondi e `LOAD` 26, perché salta la seconda copia dei dati se la prima è perfetta.
+- **Errori:** i byte rovinati nella prima copia si prendono dalla seconda. Se mancano in entrambe, `LOAD` dà `?LOAD ERROR`. Con più di 48 byte rovinati la seconda deve essere intera.
+- **Motore:** con un tasto premuto il Kernal lo tiene acceso, così si può riavvolgere. Dopo `LOAD` o `SAVE` resta spento finché non si rialza il tasto.
 
 ### Uscita video
 
@@ -534,6 +551,7 @@ Nel C64 i joystick condividono le linee con la tastiera e possono generare tasti
 | Porta B | Righe della tastiera | PB0-PB4 joystick 1, PB5-PB7 libere |
 | FLAG | Lettura del nastro | Libera |
 | Timer A | Interrupt a 60 Hz del Kernal | Libero |
+| Timer B | Misura degli impulsi del nastro | Libero |
 | Interrupt | IRQ | NMI |
 
 ### Versioni NTSC e PAL
@@ -589,6 +607,7 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 - ROM con Kernal e BASIC veloce, molto compatto e strutturato (DO/LOOP)
 - BASIC 2.5 minimale: compatibile con il V2, numeri reali, nuovi controlli, numeri esadecimali, RENUMBER ed estensioni su cartuccia
 - BASIC: blocchi `BEGIN`/`BEND` come nel C128, indirizzi a 24 bit in `PEEK`, `POKE`, `WAIT` e `SYS`, programma nel banco `$02` e variabili nel banco `$03`
+- BASIC: banco `$0F` come area di lavoro, `SYS` con registri a 16 bit e ritorno con `RTL`, `ELSE` legato all’`IF` più vicino della riga
 - Realizzazione: si parte da un emulatore
 - Sprite: tra due sovrapposti vince il numero più basso; si cercano una linea prima del caricamento e si nascondono con Y tra 200 e 223
 - Colore 0 del testo: è lo sfondo della cella e non copre mai gli sprite, nemmeno con il bit di priorità
@@ -621,9 +640,9 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 | SID in versione 8580 | Disponibile nel 1988 e alimentato a 9 V anziché 12 |
 | Joystick sulla CIA 2, separati dalla tastiera | Evita i tasti fantasma del C64, senza chip in più |
 | Divisore 29 per SID e CIA in PAL | Con 28 le note sarebbero quasi mezzo semitono più alte che nel C64 PAL |
-| Banco $0F come area di lavoro del BASIC | Le stringhe si riordinano in un solo passaggio e RENUMBER controlla tutto prima di sostituire il programma |
-| SYS con registri a 16 bit e ritorno con RTL | Il programma può stare in qualsiasi banco, in RAM o in ROM |
-| ELSE legato all’IF più vicino della riga | Toglie ogni dubbio quando sulla stessa riga ci sono due IF |
+| Motore del registratore acceso con la linea a 0 | All’accensione le linee della CIA valgono 1, quindi il motore resta spento |
+| Linguaggio macchina da nastro solo in $0400-$11FF e $2000-$CFFF | Un nastro non può sovrascrivere stack, Kernal e BASIC |
+| LOAD salta la seconda copia se la prima è perfetta | I programmi lunghi si caricano quasi nella metà del tempo; il formato resta quello del C64 |
 
 ### Soluzioni scartate
 
@@ -746,7 +765,7 @@ L’emulatore è una pagina web scritta in TypeScript, che si apre su telefono e
 | 2. CPU e mappa della memoria (fatto) | 65C816, RAM, ROM, registri e interrupt | [Test pubblici](https://github.com/SingleStepTests/65816) istruzione per istruzione |
 | 3. Kernal minimo (fatto) | Avvio, schermo, tastiera e font nuovo | Programmi di prova in linguaggio macchina |
 | 4. BASIC 2.5 (fatto) | V2 dal [codice Microsoft](https://github.com/microsoft/BASIC-M6502) con licenza MIT, poi le 10 parole nuove | Programmi di prova e confronto dei calcoli |
-| 5. Resto della macchina | SID, nastro, joystick, cartuccia e PAL | Prove per singola periferica |
+| 5. Resto della macchina (in corso) | Nastro (fatto), SID, joystick, cartuccia e PAL | Prove per singola periferica |
 
 - **Tempo:** avanza una linea per volta, con 182 cicli di CPU e poi il disegno della linea. Basta perché CPU e chip non si ostacolano mai.
 - **Struttura:** il nucleo è separato dalla pagina, così i test automatici lo provano da solo.
@@ -762,6 +781,8 @@ Un programma di prova in ROM sposta 128 sprite e cambia un colore a ogni linea. 
 Il passo 3 aggiunge un Kernal scritto da zero, perché quelli esistenti non si possono riusare: quello del [Commander X16](https://github.com/X16Community/x16-rom) contiene codice Commodore con licenza commerciale, quello del [MEGA65](https://github.com/MEGA65/open-roms) è LGPL. Occupa circa 3 KB dei 16 previsti, si avvia in circa 50 ms e a riposo usa il 2-3% della CPU. Tastiera e orologio passano da una CIA emulata, tradotta dal progetto [ChronoCoders/C64](https://github.com/ChronoCoders/C64) con licenza MIT.
 
 Il passo 4 porta sul 65C816 il [BASIC per 6502 di Microsoft](https://github.com/microsoft/BASIC-M6502), con licenza MIT, e aggiunge le parole nuove. Su 4.000 coppie di numeri a caso le quattro operazioni sbagliano al massimo di mezza unità dell’ultimo bit. Il primo `RND(1)` dopo l’accensione dà .185564016, come nel C64. Oltre 5.000 espressioni generate a caso danno lo stesso risultato di JavaScript.
+
+Il passo 5 comincia dal nastro. La pagina ha un registratore con i suoi tasti, apre nastri `.tap` e programmi `.prg` del C64 e scarica quelli registrati. `LOAD` riesce anche con il nastro fino a un quarto più lento o più veloce, con velocità che oscilla dell’8%, con impulsi spostati di 45 µs e con pezzi mancanti in una delle due copie. Un nastro scritto dall’emulatore si legge anche con [c64util](https://github.com/shayanoh/c64util), da cui deriva la lettura dei file, con licenza MIT.
 
 ## Questioni aperte
 
@@ -797,6 +818,7 @@ Il periodo di progettazione, tra il 1986 e il 1988, è una stima. [NamuWiki](htt
 
 | Versione | Data | Contenuto |
 | --- | --- | --- |
+| 0.18 | 29 dicembre 2026 | Nastro nell’emulatore: 12 routine del Kernal, LOAD, SAVE e file di dati, correzione degli errori, motore. Confermati banco $0F per il BASIC, SYS con RTL ed ELSE legato all’IF più vicino |
 | 0.17 | 29 dicembre 2026 | BASIC 2.5 nell’emulatore: misure di spazio e velocità, uso della memoria, routine per le cartucce. Confermate minuscole con SHIFT e 8 tinte per il testo |
 | 0.16 | 29 dicembre 2026 | Kernal minimo nell’emulatore: routine, vettori, uso della memoria, codici dei caratteri e tastiera. Font da 1 KB in ROM |
 | 0.15 | 29 dicembre 2026 | Emulatore con CPU e mappa della memoria, primo programma in ROM. Proposti i dettagli su interrupt, ROM ripetuta e banchi vuoti |

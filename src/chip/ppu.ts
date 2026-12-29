@@ -44,6 +44,9 @@ export class PPU {
   readonly rgba = new Uint32Array(128).fill(NERO);
   readonly pixel = new Uint32Array(LARGHEZZA * ALTEZZA).fill(NERO);
 
+  // Se è falso il chip lavora come sempre ma non compone l'immagine, e quindi non vede
+  // le collisioni. Serve per far correre il computer mentre aspetta il nastro.
+  disegna = true;
   linea = 0;
   quadri = 0;
   linee = LINEE.NTSC;
@@ -160,7 +163,7 @@ export class PPU {
 
     if (acceso) {
       if (y < ALTEZZA) {
-        this.disegnaLinea(y);
+        if (this.disegna) this.disegnaLinea(y);
         uso.caratteri[y] = ACCESSI_CARATTERI;
         const riga = (y >> 3) + 1;
         if (riga < RIGHE) {

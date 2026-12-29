@@ -2,8 +2,214 @@
 ; righe con le parole nuove, DO e LOOP, ELSE, BEGIN e BEND, numeri esadecimali,
 ; RENUMBER, estensioni su cartuccia, pulizia delle stringhe. Incluso da basic.s.
 
-; LOAD, SAVE, OPEN e gli altri comandi per le periferiche arrivano con il nastro.
-DISP:   errore  ERRDEV
+; --- File e nastro -------------------------------------------------------------------
+; Errore A del Kernal; 0 vuol dire che si è premuto STOP.
+ERRFILE:
+        tax
+        beq     FERMATO
+        jmp     ERROR
+FERMATO:
+        jsr     IORELE
+        lda     #0
+        sec
+        jmp     STOPC
+
+; LOAD "nome", dispositivo, indirizzo secondario. Tutto è facoltativo: senza dispositivo si
+; usa il nastro.
+VERIFY: lda     #1
+        bra     :+
+LOAD:   lda     #0
+:       pha
+        jsr     PARLOAD
+        pla
+        sta     VERCK
+        rep     #$10
+        .i16
+        ldx     #TXTTAB
+        ldy     #BPRG
+        jsl     K_LOAD
+        stx     T1                      ; fine e banco
+        sty     T2
+        sep     #$10
+        .i8
+        bcs     ERRFILE
+        jsl     K_READST
+        ldx     VERCK
+        beq     @letto
+        and     #16
+        beq     :+
+        errore  ERRVER
+:       ldx     CURLIN+1
+        inx
+        bne     :+
+        scrivi  FATTO_OK
+:       rts
+@letto: and     #<~64
+        beq     :+
+        errore  ERRLO
+:       lda     T2
+        cmp     #BPRG
+        bne     @altro
+        largo
+        ldx     T1
+        cpx     #TXTMAX - 1
+        bcs     @pieno
+        lda     #0                      ; la fine c'è di sicuro
+        sta     f:BASE,x
+        sta     f:BASE+2,x
+        sta     f:BASE+TXTTAB-1
+        stretto
+        jsr     LNKPRG
+        ldx     CURLIN+1
+        inx
+        bne     @riparti
+        jsr     RUNC
+        jmp     READY
+@altro: ldx     CURLIN+1                ; linguaggio macchina, nel banco 0
+        inx
+        beq     @fatto
+@riparti:                               ; in un programma si riparte dall'inizio, e le
+        ldwdi   TXTTAB-1                ; variabili restano
+        stwd    TXTPTR
+        jsr     SCORDA
+        jsr     RESTOR
+        jsr     STKINI
+        jmp     NEWSTT
+@fatto: rts
+@pieno: stretto
+        jsr     SCRTCH
+        jmp     OMERR
+
+; SAVE "nome", dispositivo, indirizzo secondario: 1 per ricaricare sempre allo stesso posto,
+; 2 per segnare la fine del nastro, 3 per entrambi.
+SAVE:   jsr     PARLOAD
+        largo
+        lda     #TXTTAB
+        ldx     TXTEND
+        ldy     #BPRG
+        jsl     K_SAVE
+        stretto
+        jcs     ERRFILE
+        rts
+
+; OPEN file, dispositivo, indirizzo secondario, "nome"
+OPEN:   jsr     PAROPEN
+        jsl     K_OPEN
+        jcs     ERRFILE
+        rts
+CLOSE:  jsr     PAROPEN
+        lda     FILEF
+        cmp     CHANNL
+        bne     :+
+        jsr     IORELE
+        lda     FILEF
+:       jsl     K_CLOSE
+        jcs     ERRFILE
+        rts
+
+; CMD file, ... scrive nel file, che resta l'uscita di PRINT e LIST fino a PRINT#.
+PRINTN: jsr     CMD
+        jmp     IORELE
+CMD:    jsr     GETBYT
+        beq     :+
+        synchk  ','
+:       php
+        stx     CHANNL
+        jsl     K_CHKOUT
+        jcs     ERRFILE
+        plp
+        jmp     PRINT
+
+INGRESSO:                               ; "file," di INPUT# e GET#
+        jsr     GETBYT
+        stx     CHANNL
+        synchk  ','
+        ldx     CHANNL
+        jsl     K_CHKIN
+        jcs     ERRFILE
+        rts
+
+PARLOAD:
+        jsr     PARBASE
+        stz     FILEF
+        jsr     CHRGOT
+        beq     PARFINE
+        jsr     LEGGINOME
+        jsr     DOPO
+        stx     DISPF
+        jsr     DOPO
+        stx     SECF
+        jsr     CHRGOT
+        beq     PARFINE
+        jmp     SNERR
+PAROPEN:
+        jsr     PARBASE
+        jsr     GETBYT
+        stx     FILEF
+        jsr     DOPO
+        stx     DISPF
+        cpx     #3
+        bcc     :+
+        dec     SECF                    ; 255 se manca
+:       jsr     DOPO
+        stx     SECF
+        jsr     CHRGOT
+        beq     PARFINE
+        jsr     CHKCOM
+        jsr     LEGGINOME
+        bra     PARFINE
+
+; Un parametro facoltativo dopo una virgola, in X. Se l'istruzione è finita non torna.
+DOPO:   jsr     CHRGOT
+        beq     :+
+        jsr     CHKCOM
+        jmp     GETBYT
+:       pla
+        pla
+PARFINE:
+        lda     FILEF
+        ldx     DISPF
+        ldy     SECF
+        jsl     K_SETLFS
+        lda     CURLIN+1                ; i messaggi solo nel modo diretto
+        inc
+        beq     :+
+        lda     #0
+        bra     :++
+:       inc
+:       jsl     K_SETMSG
+        rts
+
+PARBASE:                                ; nessun nome, nastro, indirizzo secondario 0
+        ldx     #1
+        stx     DISPF
+        stz     SECF
+        lda     #0
+        bra     DAINOME
+LEGGINOME:
+        jsr     FRMEVL
+        jsr     FRESTR
+        cmp     #LUNG_NOME + 1
+        bcc     :+
+        errore  ERRLS
+:       pha                             ; la stringa può sparire leggendo gli altri parametri
+        tay
+        beq     :++
+:       dey
+        lda     (INDEX),y
+        sta     a:NOMEF,y
+        tya
+        bne     :-
+:       pla
+DAINOME:
+        rep     #$10
+        .i16
+        ldx     #.loword(NOMEF)
+        ldy     #BVAR
+        jsl     K_SETNAM
+        sep     #$10
+        .i8
+        rts
 
 ; --- Da testo a token ---------------------------------------------------------------
 ; Converte la riga in BUF, da TXTPTR in poi, e la lascia all'inizio di BUF. In

@@ -12,7 +12,8 @@ import { scenaDi, SFUMATURA } from '../src/demo/scene.ts';
 import { FONT, GLIFI_ALTI, CODICI_GRAFICI, codice } from '../src/rom/font.ts';
 import { CODICI_TASTI } from '../src/macchina/tastiera.ts';
 import {
-  VOCI, NOMI_VETTORI, FINESTRA as FINESTRA_KERNAL, TABELLA_ESTENSIONI, TASTO_STOP, indirizzoVoce, indirizzoVettore,
+  VOCI, NOMI_VETTORI, FINESTRA as FINESTRA_KERNAL, TABELLA_ESTENSIONI, TASTO_STOP,
+  DISPOSITIVO_USCITA, DISPOSITIVO_INGRESSO, indirizzoVoce, indirizzoVettore,
 } from '../src/rom/kernal.ts';
 import { VOCI_BASIC, MEMORIA_BASIC, indirizzoVoceBasic } from '../src/rom/basic.ts';
 
@@ -31,6 +32,8 @@ N_VOCI = ${VOCI.length}
 ${NOMI_VETTORI.map((v) => `V_${v} = ${esa(indirizzoVettore(v))}`).join('\n')}
 ESTTAB = ${esa(TABELLA_ESTENSIONI)}
 K_STKEY = ${esa(TASTO_STOP)}
+K_DFLTO = ${esa(DISPOSITIVO_USCITA)}
+K_DFLTN = ${esa(DISPOSITIVO_INGRESSO)}
 ${Object.entries({ W_BANCO: BANCO, W_MAPPA, W_CARATT, W_SPRITE, W_IMMAGINI }).map(([n, v]) => `${n} = ${esa(v)}`).join('\n')}
 `);
 writeFileSync(join(dati, 'basic.inc'), `; Generato da strumenti/costruisci-rom.ts a partire da src/rom/basic.ts.

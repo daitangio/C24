@@ -8,7 +8,8 @@
 export const JUMP_TABLE = 0xfe00;
 export const VOCI = [
   'CINT', 'IOINIT', 'RESTOR', 'CHROUT', 'CHRIN', 'GETIN', 'STOP', 'STROUT',
-  'PLOT', 'CURSOR', 'COLOR', 'RDTIM', 'SETTIM',
+  'PLOT', 'CURSOR', 'COLOR', 'RDTIM', 'SETTIM', 'SETLFS', 'SETNAM', 'SETMSG',
+  'READST', 'OPEN', 'CLOSE', 'CHKIN', 'CHKOUT', 'CLRCHN', 'CLALL', 'LOAD', 'SAVE',
 ] as const;
 export type Voce = typeof VOCI[number];
 export const indirizzoVoce = (voce: Voce): number => JUMP_TABLE + VOCI.indexOf(voce) * 4;
@@ -27,6 +28,10 @@ export const TABELLA_ESTENSIONI = VETTORI + NOMI_VETTORI.length * 3;
 
 // Un byte che chiunque può leggere: il bit 7 vale 1 mentre RUN/STOP è premuto.
 export const TASTO_STOP = 0x0200;
+// Dispositivi in cui scrive CHROUT e da cui leggono CHRIN e GETIN: 1 è il nastro. Con 0,
+// come all'accensione, sono lo schermo e la tastiera.
+export const DISPOSITIVO_USCITA = 0x0202;
+export const DISPOSITIVO_INGRESSO = 0x0204;
 
 // Finestra video nel banco $01.
 export const FINESTRA = { BANCO: 0x01, MAPPA: 0x0000, CARATTERI: 0x1000, SPRITE: 0x3000, IMMAGINI: 0x3400 } as const;

@@ -10,12 +10,12 @@ import { pathToFileURL } from 'node:url';
 import { C24, type Opzioni } from '../src/macchina/c24.ts';
 import { codiceKernal } from '../src/macchina/tastiera.ts';
 import { ROM } from '../src/rom/rom.ts';
-import { indirizzoVoce } from '../src/rom/kernal.ts';
+import { indirizzoVoce, DISPOSITIVO_INGRESSO, DISPOSITIVO_USCITA } from '../src/rom/kernal.ts';
 
 const CHRIN = indirizzoVoce('CHRIN');
 const CHROUT = indirizzoVoce('CHROUT');
 const GETIN = indirizzoVoce('GETIN');
-const STROUT = indirizzoVoce('STROUT');
+const NASTRO = 1;  // dispositivo
 const DESTRA = 29; // segue ogni numero scritto da PRINT
 
 // Nel testo le maiuscole sono maiuscole, mentre codiceKernal parte dal tasto premuto. Il pi
@@ -43,6 +43,7 @@ export class Terminale {
   // Accende la macchina e aspetta che il BASIC chieda una riga.
   constructor(opzioni: Partial<Opzioni> = {}) {
     this.m = new C24({ rom: ROM, ...opzioni });
+    this.m.ppu.disegna = false;
     this.esegui();
   }
 
@@ -58,23 +59,17 @@ export class Terminale {
       }
       if (cpu.stopped) throw new Error('La CPU si è fermata');
       const voce = cpu.pbr === 0 ? cpu.pc : 0;
-      if (voce === CHRIN || (voce === GETIN && this.tasti.length > 0)) {
+      const legge = ram[DISPOSITIVO_INGRESSO] === 0;
+      if (legge && (voce === CHRIN || (voce === GETIN && this.tasti.length > 0))) {
         const c = voce === CHRIN ? this.righe.shift() : this.tasti.shift();
         if (c === undefined) return;
         this.torna(c);
         continue;
       }
-      const { a, x, s } = cpu;
+      const { a, s } = cpu;
       this.m.passo();
       if (cpu.s !== s) continue; // è scattato un interrupt: la voce comincia dopo
-      if (voce === CHROUT) this.scritto += lettera(a & 0xff);
-      if (voce === STROUT) {
-        for (let i = ((x << 16) | a) >>> 0; ; i++) {
-          const c = i >= 0x800000 ? ROM[i & 0xffff] : ram[i];
-          if (c === 0) break;
-          this.scritto += lettera(c);
-        }
-      }
+      if (voce === CHROUT && ram[DISPOSITIVO_USCITA] !== NASTRO) this.scritto += lettera(a & 0xff);
     }
     throw new Error(`Il programma non finisce. Ha scritto: ${this.scritto.slice(-300)}`);
   }
@@ -87,13 +82,14 @@ export class Terminale {
     return this.scritto;
   }
 
-  // Ritorno da una voce del Kernal con il risultato in A: come LDA e RTL.
+  // Ritorno da una voce del Kernal con il risultato in A: come LDA, CLC e RTL.
   private torna(a: number): void {
     const { cpu, ram } = this.m;
     cpu.pc = ((ram[cpu.s + 1] | (ram[cpu.s + 2] << 8)) + 1) & 0xffff;
     cpu.pbr = ram[cpu.s + 3];
     cpu.s += 3;
     cpu.a = (cpu.a & 0xff00) | a;
+    cpu.c = false;
   }
 }
 
