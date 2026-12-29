@@ -29,6 +29,28 @@ Valgono per le persone e per gli agenti AI. Il progetto è descritto in [README.
 - Le voci del Kernal stanno in `src/rom/kernal.ts`, quelle del BASIC in `src/rom/basic.ts` e i codici dei tasti in `src/macchina/tastiera.ts`: da lì li prendono sia l'assembly sia i test. Una voce nuova va in fondo, perché gli indirizzi delle altre non cambino.
 - La macchina è del 1988: usa solo componenti e prestazioni disponibili allora.
 
+## Test: prima il rosso, poi il verde
+
+Il codice nuovo si scrive in TDD, con cicli brevi e un comportamento per volta:
+
+1. **Rosso.** Scrivi il test prima del codice ed eseguilo. Deve fallire sul risultato, per il motivo che ti aspetti. Un errore di import, di tipi o di sintassi non conta: se la funzione non c'è, aggiungila vuota.
+2. **Verde.** Scrivi il codice più semplice che fa passare il test, poi esegui anche gli altri.
+3. **Pulizia.** Migliora nomi e struttura senza cambiare il comportamento, con i test sempre verdi.
+
+Valgono anche queste regole:
+
+- Un difetto si corregge allo stesso modo: prima un test che lo riproduce e fallisce, poi la correzione.
+- Preferisci un test di unità, che prova un solo componente senza avviare il computer. Usa un test di integrazione quando il comportamento nasce da più parti insieme.
+- Kernal e BASIC si provano eseguendo la ROM sulla CPU emulata. Anche qui il test viene prima: `npm run rom` sta tra il rosso e il verde.
+- I valori attesi vengono dalle specifiche, dalla documentazione dei componenti o dalle prove del progetto di origine. Non copiarli da quello che il codice produce.
+- Se traduci codice di altri, traduci prima le sue prove.
+- Se aggiungi un test a codice che esiste già, rompi quel codice per un momento: il test deve diventare rosso.
+- Non cambiare un test solo per farlo passare, e non saltarlo né disattivarlo. Si cambia se cambiano le specifiche o se il test è sbagliato: spiega il motivo nel commit.
+- Test e codice vanno nello stesso commit, con tutti i test verdi.
+- Fanno eccezione i testi e l'aspetto della pagina, i programmi in `esempi/` e la documentazione. La logica della pagina si prova come il resto: tienila separata dal DOM.
+
+Durante il ciclo basta un file, per esempio `node --test test/cia.test.ts`, o un solo test con `--test-name-pattern`.
+
 ## Stile
 
 - Nomi, commenti, messaggi e testi della pagina sono in italiano. Restano in inglese i termini tecnici comuni, come sprite, palette e bus.
@@ -47,7 +69,7 @@ Non modificarli a mano:
 ## Prima di un commit
 
 1. `npm test` controlla i tipi ed esegue i test: deve passare tutto.
-2. Ogni comportamento nuovo del chip, della CPU, del bus, del Kernal o del BASIC ha un test in `test/`.
+2. Ogni comportamento nuovo e ogni difetto corretto ha un test in `test/`, che hai visto fallire prima di scrivere il codice.
 3. Se hai cambiato un programma in `esempi/`, esegui `npm run esempi`.
 4. Se hai cambiato la ROM, il font, le voci di Kernal e BASIC o i codici dei tasti, esegui `npm run rom` e includi `src/rom/rom.ts`.
 5. Se hai cambiato la CPU o il modo in cui accede al bus, esegui la prova completa descritta nel README. Le differenze attese sono 264.
