@@ -1,14 +1,14 @@
 # PPU ridotta: base di conoscenza
 
-Versione 0.13, esportata dal documento di lavoro il 29 dicembre 2026.
+Versione 0.14, esportata dal documento di lavoro il 29 dicembre 2026.
 
 ## In breve
 
-La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.13: i conti tornano sulla carta, ma nulla è stato ancora simulato o realizzato.
+La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.14: i conti tornano sulla carta, e il chip video gira in un emulatore. Il resto non è ancora simulato.
 
-I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è l’emulatore, a partire dal chip video.
+I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è aggiungere la CPU all’emulatore.
 
-## Specifiche attuali (v0.13)
+## Specifiche attuali (v0.14)
 
 Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti che usano gli stessi pixel del testo.
 
@@ -36,7 +36,7 @@ Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti ch
 
 ### Schema a blocchi
 
-*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.13)*
+*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.14)*
 
 Chip\
 CPU 65C816 · scrive grafica e registri\
@@ -170,6 +170,22 @@ Bastano 12 registri da 8 bit, perché la CPU scrive mappa, caratteri e sprite di
 | `$06-$07` | Offset dei caratteri |
 | `$08-$09` | Offset della tabella sprite |
 | `$0A-$0B` | Indirizzo e dati delle palette |
+
+### Dettagli usati dall’emulatore (proposta)
+
+| Bit | Controllo `$00` | Stato `$01` |
+| --- | --- | --- |
+| 0 | Video acceso | VBlank |
+| 1 | Sprite accesi | Troppi sprite sulla linea |
+| 2 | Interrupt di VBlank | Collisione |
+| 3 | Interrupt di linea | PAL |
+| 4 | Nono bit della linea di interrupt | Nono bit della linea corrente |
+
+- **Stato:** la lettura azzera i flag di troppi sprite e collisione e le richieste di interrupt.
+- **Palette:** `$0A` è l’indirizzo in byte, da 0 a 255, e avanza da solo a ogni scrittura in `$0B`. Un colore occupa 2 byte, con il rosso nei 5 bit bassi, poi verde e blu.
+- **Preparazione del quadro:** le ultime 4 linee di VBlank copiano la tabella sprite (2 linee), leggono la prima riga di testo e caricano gli sprite della prima linea. Un programma può quindi aggiornare la tabella per quasi tutto il VBlank.
+- **Oltre il limite:** il chip salta gli sprite che non ci stanno e continua a cercarne di più piccoli. Quelli fuori dallo schermo in orizzontale non contano.
+- **Accensione:** una tabella sprite piena di zeri mostra 128 sprite nell’angolo in alto a sinistra, quindi il Kernal deve nasconderli prima di accendere il video.
 
 ## ROM, Kernal e BASIC
 
@@ -321,7 +337,7 @@ Una cartuccia può aggiungere fino a 128 parole al BASIC, come faceva il Super E
 
 Il computer ha una porta nastro identica a quella del C64, un’uscita RGB analogica, una composita monocromatica, due SID in stereo, la tastiera e due porte joystick. Esiste in versione NTSC e PAL; dove non è indicato, i valori sono NTSC.
 
-*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.13)*
+*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.14)*
 
 CPU 65C816 · 2,86 MHz\
 ROM interna · 64 KB: Kernal e BASIC\
@@ -505,6 +521,9 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 - BASIC 2.5 minimale: compatibile con il V2, numeri reali, nuovi controlli, numeri esadecimali, RENUMBER ed estensioni su cartuccia
 - BASIC: blocchi `BEGIN`/`BEND` come nel C128, indirizzi a 24 bit in `PEEK`, `POKE`, `WAIT` e `SYS`, programma nel banco `$02` e variabili nel banco `$03`
 - Realizzazione: si parte da un emulatore
+- Sprite: tra due sovrapposti vince il numero più basso; si cercano una linea prima del caricamento e si nascondono con Y tra 200 e 223
+- Colore 0 del testo: è lo sfondo della cella e non copre mai gli sprite, nemmeno con il bit di priorità
+- Formato dei dati: campi nell’ordine delle tabelle a partire dal bit 0, byte basso per primo. Ogni gruppo di 8 pixel usa 3 byte, uno per ciascun bit del colore, con il pixel di sinistra nel bit 7
 - Nome del progetto: C24, con il codice su [github.com/daitangio/C24](https://github.com/daitangio/C24)
 - Vettori del 65C816 invariati e jump table del Kernal diversa da quella del C64
 - Chip del 1988 e CPU rallentata a 2,86 MHz (variante 2), con accesso alternato alla RAM, come nel C64, e mappa del testo in un buffer da due righe
@@ -644,13 +663,13 @@ I costi fissi di base sono 40 milioni: lancio e pubblicità 20, struttura 8, chi
 - **Fornitura:** servono 8 milioni di DRAM, circa il 23% di un mese di produzione mondiale a fine 1988 secondo Merrill Lynch. Motorola [annunciò il rientro nel mercato solo a marzo 1988](https://www.csmonitor.com/1988/0328/fchip.html), quindi probabilmente servirebbero altri fornitori.
 - **Volume:** 1 milione di pezzi è quanto Commodore vendette in totale [tra C64 e C128 nell’anno fiscale 1988](https://commodore.international/2021/07/05/how-many-c64-and-c128-were-actually-sold/).
 
-## Emulatore (piano proposto)
+## Emulatore
 
 L’emulatore è una pagina web in JavaScript, che si apre su telefono e computer senza installare nulla. Si parte dal chip video, la parte originale del progetto.
 
 | Passo | Risultato | Verifica |
 | --- | --- | --- |
-| 1. Chip video | Testo 80×25 e 128 sprite in movimento, letti da una finestra da 64 KB | Accessi per linea (massimo 182), limite di 30 sprite 32×32, collisioni |
+| 1. Chip video (fatto) | Testo 80×25 e 128 sprite in movimento, letti da una finestra da 64 KB | Accessi per linea (massimo 182), limite di 30 sprite 32×32, collisioni |
 | 2. CPU e mappa della memoria | 65C816, RAM, ROM, registri e interrupt | [Test pubblici](https://github.com/SingleStepTests/65816) istruzione per istruzione |
 | 3. Kernal minimo | Avvio, schermo, tastiera e font nuovo | Programmi di prova in linguaggio macchina |
 | 4. BASIC 2.5 | V2 dal [codice Microsoft](https://github.com/microsoft/BASIC-M6502) con licenza MIT, poi le 10 parole nuove | Programmi V2 di prova |
@@ -661,19 +680,16 @@ L’emulatore è una pagina web in JavaScript, che si apre su telefono e compute
 - **ROM:** Kernal e font si scrivono da zero, perché le ROM originali Commodore non sono libere.
 - **Limite:** l’emulatore non verifica i tempi elettrici, come il margine di 2,3 ns della DRAM.
 
+Il passo 1 conferma i conti sul numero di accessi: 30 sprite da 32×32 e 2 da 8×8 sulla stessa linea usano 182 accessi e non se ne perde nessuno. Il codice è su [GitHub](https://github.com/daitangio/C24), con 23 test automatici.
+
 ## Questioni aperte
 
-Per il primo passo dell’emulatore vanno chiuse le domande su sprite sovrapposti, colore 0, anticipo, sprite nascosti e posizione dei bit.
+Nessuna di queste domande blocca il passo 2 dell’emulatore, cioè la CPU.
 
 - [ ] Da quale Commodore deriva l’architettura? Proposta: il C256, successore del C128 mai prodotto, per il quale [Dave Haynie sperava di usare il 65816](https://dfarq.homeip.net/65c816-cpu-the-chip-in-the-apple-iigs-snes-and-more/).
 - [ ] Serve un’unità a dischi? Sulla CIA 2 restano 3 linee libere, ma il bus seriale del C64 [ne usa 5](https://www.commodore.ca/manuals/funet/cbm/schematics/computers/c64/manual-html/Page_13.html): ATN in uscita, CLK e DATA sia in uscita sia in ingresso.
 - [ ] Il chip deve fare anche da DMA nel VBlank? Gli restano almeno 10.650 accessi liberi per quadro, circa 21 KB copiati da RAM a RAM. La CPU da sola impiega quasi 10 quadri per copiare 64 KB.
-- [ ] Quale sprite vince quando due si sovrappongono? Proposta: quello con il numero più basso.
-- [ ] Come si comporta il colore 0 del testo? Proposta: è lo sfondo della cella e non copre mai gli sprite, nemmeno con il bit di priorità attivo.
-- [ ] Con quanto anticipo si cercano gli sprite di una linea? Proposta: una linea prima del caricamento.
-- [ ] Come si nascondono gli sprite? Proposta: Y tra 200 e 223, lasciando 224-255 a quelli che entrano dal bordo alto.
 - [ ] I 2 bit liberi della cella servono ad arrivare a 1.024 caratteri?
-- [ ] Qual è la posizione esatta dei bit nelle parole e l’ordine dei byte nei pixel? Proposta: campi nell’ordine delle tabelle, a partire dal bit 0, con il byte basso per primo. Ogni gruppo di 8 pixel usa 3 byte, uno per ciascun bit del colore, con il pixel di sinistra nel bit 7.
 - [ ] Vanno bene i dettagli delle estensioni su cartuccia: tabella delle parole, prefisso `$FE` e routine `EXTEND`?
 
 ## Riferimento: la S-PPU del Super Nintendo
@@ -699,6 +715,7 @@ Il periodo di progettazione, tra il 1986 e il 1988, è una stima. [NamuWiki](htt
 
 | Versione | Data | Contenuto |
 | --- | --- | --- |
+| 0.14 | 29 dicembre 2026 | Nome C24 e repository su GitHub. Emulatore del chip video; confermate le scelte su sprite, colore 0 e formato dei dati, proposti i bit dei registri |
 | 0.13 | 28 dicembre 2026 | BASIC 2.5 al posto del BASIC a interi: V2 del C64 con numeri reali, 10 parole nuove, estensioni su cartuccia. Emulatore come prima realizzazione |
 | 0.12 | 28 dicembre 2026 | ROM interna: un solo chip da 64 KB e 200 ns montato, gli 8 MB restano come spazio di indirizzi |
 | 0.11 | 28 dicembre 2026 | Tolto il modo turbo: CPU sempre a 2,86 MHz, niente copia di Kernal e BASIC in RAM, banco $0F libero per i programmi. Correzioni di coerenza e stima dei costi |

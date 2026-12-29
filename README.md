@@ -17,24 +17,34 @@ Tutti i dettagli sono in [docs/specifiche.md](docs/specifiche.md).
 
 ## Stato
 
-Il progetto è alla versione 0.13 delle specifiche. L'emulatore è da scrivere, in quest'ordine:
+Le specifiche sono alla versione 0.14. L'emulatore cresce un passo alla volta:
 
-- [ ] Chip video: testo, sprite e conteggio degli accessi in memoria
+- [x] Chip video: testo, sprite e conteggio degli accessi in memoria
 - [ ] CPU 65C816 e mappa della memoria
-- [ ] Kernal minimo, con un font nuovo
+- [ ] Kernal minimo
 - [ ] BASIC 2.5
-- [ ] SID, nastro, joystick, cartuccia e PAL
+- [ ] SID, nastro, joystick, cartuccia e PAL completo
+
+Le scene di prova sono in JavaScript e fanno la parte della CPU, che ancora manca.
+
+## Provarlo
+
+Serve Node.js 22 o più recente, senza altre dipendenze.
+
+```sh
+npm start   # poi apri http://localhost:8024
+npm test
+```
 
 ## Struttura
 
-- `docs/`: specifiche
-- `src/`: nucleo dell'emulatore, in JavaScript senza dipendenze
+- `docs/specifiche.md`: le specifiche complete
+- `src/chip/`: il chip video, una linea per volta, e la scrittura dei suoi formati
+- `src/rom/`: il font, che finirà nella ROM
+- `src/demo/`: le scene di prova
+- `src/pagina/` e `index.html`: la pagina
 - `test/`: test automatici
 
-## Test
+## Licenza
 
-Serve Node.js 22 o più recente.
-
-```sh
-npm test
-```
+[MIT](LICENSE)

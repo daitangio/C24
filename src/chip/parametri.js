@@ -1,4 +1,4 @@
-// Parametri del chip video, dalle specifiche 0.13 (docs/specifiche.md).
+// Parametri del chip video, dalle specifiche 0.14 (docs/specifiche.md).
 
 export const LARGHEZZA = 640;
 export const ALTEZZA = 200;

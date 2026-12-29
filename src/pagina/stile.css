@@ -1,0 +1,82 @@
+/* Il monitor di plastica grigia di un home computer, con i colori della barra
+   ripresi dalle strisce sulle etichette dell'epoca. */
+:root {
+  color-scheme: light dark;
+  --plastica: light-dark(#cfc9ba, #2a2825);
+  --rilievo: light-dark(#dfdacd, #393631);
+  --bordo: light-dark(#a39c8a, #56514a);
+  --testo: light-dark(#211f1c, #efeae0);
+  --vetro: #121416;
+  --refresh: #a8a294;
+  --mappa: #3f86c8;
+  --caratteri: #e2a51f;
+  --sprite: #d2382f;
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0;
+  padding: 16px max(16px, 4vw) 40px;
+  background: var(--plastica);
+  color: var(--testo);
+  font: 16px/1.5 Barlow, 'Segoe UI', sans-serif;
+}
+header, main { max-width: 1080px; margin-inline: auto; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; margin-bottom: 14px; }
+h1 { font: 400 34px/1.05 Michroma, 'Arial Black', sans-serif; margin: 0; }
+h2 { font: 600 20px/1.2 Barlow, sans-serif; margin: 0 0 6px; }
+p { margin: 0; max-width: 68ch; }
+
+.monitor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21%;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--vetro);
+  box-shadow: 0 0 0 1px #000, 0 0 0 9px var(--rilievo), 0 0 0 10px var(--bordo);
+  margin: 10px 10px 24px;
+}
+canvas { display: block; width: 100%; image-rendering: pixelated; }
+#schermo { aspect-ratio: 4 / 3; }
+#metro { height: 100%; }
+
+.scene, .comandi { display: flex; flex-wrap: wrap; gap: 8px; }
+button {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--bordo);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  background: var(--rilievo);
+  color: var(--testo);
+  font: 600 16px Barlow, 'Segoe UI', sans-serif;
+  cursor: pointer;
+}
+button:active { border-bottom-width: 1px; translate: 0 2px; }
+button[aria-pressed=true] { background: var(--testo); color: var(--plastica); }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--mappa); outline-offset: 2px; }
+#testo { margin: 12px 0 18px; min-height: 4.5em; }
+
+dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 22px; margin: 0 0 20px; }
+dl div { border-top: 1px solid var(--bordo); padding-top: 8px; }
+dt { font-size: 15px; }
+dd { margin: 0; font-size: 15px; }
+dd b { font: 400 26px/1.3 Michroma, 'Arial Black', sans-serif; display: block; font-variant-numeric: tabular-nums; }
+
+section { margin-top: 34px; }
+.usi { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 14px 0; padding: 0; }
+.usi li { border-left: 14px solid; padding-left: 8px; }
+.refresh { border-color: var(--refresh) !important; }
+.mappa { border-color: var(--mappa) !important; }
+.caratteri { border-color: var(--caratteri) !important; }
+.sprite { border-color: var(--sprite) !important; }
+a { color: inherit; font-weight: 600; }
+
+@media (max-width: 700px) {
+  .monitor { grid-template-columns: minmax(0, 1fr); padding: 10px; margin-inline: 4px; box-shadow: 0 0 0 1px #000, 0 0 0 5px var(--rilievo), 0 0 0 6px var(--bordo); }
+  #metro { height: 96px; }
+  dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .scene button { flex: 1 1 40%; }
+}
