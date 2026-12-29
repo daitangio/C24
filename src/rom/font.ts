@@ -3,7 +3,7 @@
 // I glifi sono definiti su una griglia di 5 colonne, una coppia di cifre
 // esadecimali per riga. Ogni punto diventa largo 2 pixel, così i tratti
 // verticali restano leggibili a 80 colonne. I glifi che non stanno in 5 colonne
-// sono scritti direttamente a 8 bit.
+// e i semigrafici sono scritti direttamente a 8 bit.
 
 const STRETTI: Record<string, string> = {
   '!': '0404040404000400', '"': '1212120000000000', '$': '040F140E051E0400',
@@ -46,12 +46,26 @@ const LARGHI: Record<string, string> = {
   m: '0000ECFED6D6C600', w: '0000C6D6D6FE6C00',
 };
 
-const ACCENTATE = 'àèéìòù';
+// Semigrafici del C64, in un solo spessore: 8 bit per riga. Dove possibile il
+// numero del glifo è il codice del C64 meno 160.
+const GRAFICI: Record<number, string> = {
+  0: '000000FFFF000000', 1: 'F0F0F0F0F0F0F0F0', 2: '00000000FFFFFFFF', 3: 'FFFF000000000000',
+  4: '000000000000FFFF', 5: 'C0C0C0C0C0C0C0C0', 6: 'CCCC3333CCCC3333', 7: '0303030303030303',
+  8: '1818181818181818', 9: 'FFFEFCF8F0E0C080', 10: 'FF7F3F1F0F070301', 11: '1818181F1F181818',
+  12: '000000000F0F0F0F', 13: '1818181F1F000000', 14: '000000F8F8181818', 15: '181818FFFF181818',
+  16: '0000001F1F181818', 17: '181818FFFF000000', 18: '000000FFFF181818', 19: '181818F8F8181818',
+  26: '0103066C78300000', 27: '00000000F0F0F0F0', 28: '0F0F0F0F00000000', 29: '181818F8F8000000',
+  30: 'F0F0F0F000000000', 31: 'F0F0F0F00F0F0F0F', 127: '00007E2424664600',
+};
 
-// Codice del carattere: ASCII da 32 a 126, poi le accentate italiane da 128.
+const ACCENTATE = 'àèéìòù';
+const PRIMA_ACCENTATA = 20;
+
+// Numero del glifo: ASCII da 32 a 126, accentate italiane da 20. I glifi da 128
+// a 255 sono gli stessi, con sfondo e inchiostro scambiati.
 export function codice(lettera: string): number {
   const i = ACCENTATE.indexOf(lettera);
-  if (i >= 0) return 128 + i;
+  if (i >= 0) return PRIMA_ACCENTATA + i;
   const c = lettera.charCodeAt(0);
   return c >= 32 && c <= 126 ? c : 63;
 }
@@ -64,18 +78,48 @@ function allarga(cinque: number): number {
   return otto;
 }
 
-// 256 caratteri da 8 byte, come nella ROM a $80:4000.
-export const FONT = new Uint8Array(2048);
+// 128 glifi da 8 byte, come nella ROM a $80:4000.
+export const FONT = new Uint8Array(1024);
 for (const [lettera, righe] of Object.entries(STRETTI)) {
   for (let r = 0; r < 8; r++) FONT[codice(lettera) * 8 + r] = allarga(byte(righe, r));
 }
 for (const [lettera, righe] of Object.entries(LARGHI)) {
   for (let r = 0; r < 8; r++) FONT[codice(lettera) * 8 + r] = byte(righe, r);
 }
+for (const [glifo, righe] of Object.entries(GRAFICI)) {
+  for (let r = 0; r < 8; r++) FONT[Number(glifo) * 8 + r] = byte(righe, r);
+}
 
-// Copia il font in RAM da 1 a 3 bit per pixel. Ogni riga occupa 4 byte, uno per
-// ciascun bit del colore: per scrivere con il colore 1 basta riempire il primo.
+// Copia il font in RAM da 1 a 3 bit per pixel, poi la sua metà inversa. Ogni
+// riga occupa 4 byte, uno per ciascun bit del colore: per scrivere con il colore
+// 1 basta riempire il primo.
 export function espandiFont(ram: Uint8Array, indirizzo: number): void {
   ram.fill(0, indirizzo, indirizzo + 8192);
-  for (let i = 0; i < FONT.length; i++) ram[indirizzo + i * 4] = FONT[i];
+  for (let i = 0; i < FONT.length; i++) {
+    ram[indirizzo + i * 4] = FONT[i];
+    ram[indirizzo + (FONT.length + i) * 4] = ~FONT[i];
+  }
 }
+
+// Glifi dei codici da 160 a 255 del Kernal, come nella ROM. Da 193 a 218 ci sono
+// le minuscole. I semigrafici che nel C64 cambiano solo nello spessore usano lo
+// stesso glifo; le accentate stanno alla posizione che hanno in Latin-1.
+const SOSTITUTI: Record<number, number> = {
+  160: 32, 168: 6, 170: 7, 175: 4, 180: 5, 181: 5, 182: 7, 183: 3, 184: 3, 185: 4,
+  192: 0, 219: 15, 220: 6, 221: 8, 222: 127, 223: 10, 255: 127,
+};
+export const GLIFI_ALTI = Uint8Array.from({ length: 96 }, (_, i) => {
+  const c = 160 + i;
+  const accentata = ACCENTATE.indexOf(String.fromCharCode(c));
+  if (accentata >= 0) return PRIMA_ACCENTATA + accentata;
+  // Da 224 a 254 si ripetono i semigrafici da 160 a 190, come nel C64.
+  const base = c >= 224 && c < 255 ? c - 64 : c;
+  return SOSTITUTI[base] ?? (base < 192 ? base - 160 : base - 96);
+});
+
+// Il percorso inverso, per rileggere lo schermo: codice dei glifi da 0 a 31.
+export const CODICI_GRAFICI = Uint8Array.from({ length: 32 }, (_, glifo) => {
+  const i = GLIFI_ALTI.indexOf(glifo);
+  if (i < 0) throw new Error(`Il glifo ${glifo} non ha un codice`);
+  return 160 + i;
+});

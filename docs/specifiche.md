@@ -1,14 +1,14 @@
 # PPU ridotta: base di conoscenza
 
-Versione 0.15, esportata dal documento di lavoro il 29 dicembre 2026.
+Versione 0.16, esportata dal documento di lavoro il 29 dicembre 2026.
 
 ## In breve
 
-La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.15: i conti tornano sulla carta, e chip video e CPU girano in un emulatore. Kernal, BASIC, SID e CIA mancano ancora.
+La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.16: i conti tornano sulla carta, e chip video, CPU e Kernal girano in un emulatore. BASIC e SID mancano ancora.
 
-I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è scrivere il Kernal minimo.
+I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è portare il BASIC 2.5.
 
-## Specifiche attuali (v0.15)
+## Specifiche attuali (v0.16)
 
 Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti che usano gli stessi pixel del testo.
 
@@ -36,7 +36,7 @@ Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti ch
 
 ### Schema a blocchi
 
-*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.15)*
+*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.16)*
 
 Chip\
 CPU 65C816 · scrive grafica e registri\
@@ -205,8 +205,8 @@ La ROM è da 200 ns, come quella della cartuccia. A 2,86 MHz un ciclo della CPU 
 | Indirizzi | Contenuto | Dimensione |
 | --- | --- | --- |
 | `$80:0000-$3FFF` | BASIC | 16 KB |
-| `$80:4000-$47FF` | Font, 1 bit per pixel | 2 KB |
-| `$80:4800-$BFFF` | Libero | 30 KB |
+| `$80:4000-$43FF` | Font, 1 bit per pixel | 1 KB |
+| `$80:4400-$BFFF` | Libero | 31 KB |
 | `$80:C000-$FFFF` | Kernal | 16 KB |
 
 Le dimensioni sono limiti di progetto, non misure: nel C64 Kernal e BASIC occupano 16 KB in tutto.
@@ -216,6 +216,43 @@ Le dimensioni sono limiti di progetto, non misure: nel C64 Kernal e BASIC occupa
 - **Avvio:** imposta i registri video, espande il font da 1 a 3 bit per pixel e lo copia in RAM, perché il chip non legge la ROM.
 - **Banco 0:** gli ultimi 8 KB sono visibili anche in `$00:E000-$FFFF`.
 - **Vettori e jump table:** i [vettori nativi del 65C816](https://snes.nesdev.org/wiki/CPU_vectors) restano in `$FFE4-$FFEF`. La jump table non segue quella del C64. Proposta: 64 voci da 4 byte in `$00:FE00-$FEFF`, da chiamare con `JSL` da qualsiasi banco.
+
+#### Routine (proposta)
+
+Ogni voce si chiama con `JSL` e con registri da 8 o 16 bit. Conserva tutti i registri, tranne quelli in cui restituisce un valore. Le voci libere tornano con C = 1.
+
+| Indirizzo | Nome | Funzione |
+| --- | --- | --- |
+| `$FE00` | `CINT` | Rimette schermo, font, palette e sprite come all’accensione |
+| `$FE04` | `IOINIT` | Prepara CIA, SID e tastiera e avvia l’interrupt a 60 Hz |
+| `$FE08` | `RESTOR` | Rimette i vettori in RAM |
+| `$FE0C` | `CHROUT` | Scrive il carattere in A |
+| `$FE10` | `CHRIN` | Fa scrivere una riga, poi la restituisce in A un carattere per volta. L’ultimo è 13 |
+| `$FE14` | `GETIN` | Toglie un tasto dal buffer. Dà A = 0 se è vuoto |
+| `$FE18` | `STOP` | Dà Z = 1 se RUN/STOP è premuto |
+| `$FE1C` | `STROUT` | Scrive il testo all’indirizzo A del banco X, fino a uno zero |
+| `$FE20` | `PLOT` | Porta il cursore alla riga X e alla colonna Y. Con C = 1 le legge |
+| `$FE24` | `CURSOR` | Accende il cursore. Con A = 0 lo spegne |
+| `$FE28` | `COLOR` | Mette il colore A nella voce X della palette. Con X = 128 cambia lo sfondo |
+| `$FE2C` | `RDTIM` | Legge l’orologio in sessantesimi di secondo: 16 bit bassi in A, il resto in X |
+| `$FE30` | `SETTIM` | Regola l’orologio |
+
+#### Memoria e interrupt (proposta)
+
+- **Banco `$00`:** il Kernal ha una sua pagina diretta in `$0200-$02FF` e i vettori in `$0300-$03FF`. Lo stack scende da `$1FFF`. La pagina zero resta al BASIC e ai programmi.
+- **Banco `$01`:** mappa in `$0000`, caratteri in `$1000`, tabella sprite in `$3000`, immagini da `$3400`.
+- **Vettori in RAM:** 3 byte ciascuno, nell’ordine IRQ, NMI, BRK, `CHROUT`, `CHRIN`, `GETIN`, `STOP`. Gli interrupt ci passano prima di salvare i registri, così un interrupt di linea può ancora agire nell’HBlank.
+- **60 Hz:** il timer A della CIA 1 dà 60 interrupt al secondo in NTSC e in PAL, per orologio, cursore e tastiera. I flag del chip video, come la collisione, restano ai programmi.
+- **RUN/STOP con RESTORE:** rimette a posto il Kernal e torna al BASIC senza toccare il programma. `BRK` fa lo stesso.
+
+#### Schermo e tastiera (proposta)
+
+- **Codici:** quelli del C64 per lettere, movimenti, colori, inverso, DEL e INST. Tra virgolette i controlli si vedono, come nel C64.
+- **Minuscole:** SHIFT con una lettera dà la minuscola, con i codici da 193 a 218. Nel C64 all’accensione dà un semigrafico. C= con SHIFT scambia maiuscole e minuscole.
+- **Glifi:** sono 128, cioè ASCII, 27 semigrafici e 6 accentate. Quelli da 128 a 255 sono gli stessi in inverso, per il cursore e RVS ON.
+- **Colori:** le palette di testo sono 8, quindi i 16 codici di colore del C64 danno 8 tinte.
+- **Righe:** un testo può occupare due righe dello schermo, cioè 160 caratteri.
+- **Tasti aggiunti:** C= con `.` `,` `/` `:` `;` `=` dà è à é ì ò ù. CTRL con `,` `.` `/` `-` `*` dà i segni ASCII che mancano sulla tastiera del C64.
 
 ### BASIC
 
@@ -330,7 +367,7 @@ Una cartuccia può aggiungere fino a 128 parole al BASIC, come faceva il Super E
 - **Token:** ogni parola occupa 2 byte, `$FE` seguito da un numero tra `$80` e `$FF`. I numeri più bassi restano al BASIC, che usa `$18` e `$19` per `BEGIN` e `BEND`. Il Super Expander usava [`$CC-$DD`](https://www.commodore.ca/manuals/funet/cbm/programming/cbm-basic-tokens.txt), che qui si scontrerebbero con `HEX$` ed `ELSE`.
 - **THEN:** nel C64 una parola nuova subito dopo `THEN` [dava errore](https://en.wikipedia.org/wiki/Super_Expander_64), perché lì il BASIC non passava dai vettori. Qui `THEN` ed `ELSE` usano la stessa strada degli altri comandi.
 - **Vettori:** restano in RAM anche quelli del V2, per le estensioni più complesse. Il Kernal li imposta prima di cercare la cartuccia.
-- **Routine utili:** una jump table da `$80:0000`, con 16 voci da 4 byte, offre `EXTEND` e le funzioni per leggere espressioni e variabili, restituire risultati e segnalare errori.
+- **Routine utili:** una jump table da `$80:0000`, con 16 voci da 4 byte, offre `EXTEND` e le funzioni per leggere espressioni e variabili, restituire risultati e segnalare errori. Le prime due voci servono al Kernal: avvio e ritorno a READY.
 - **Senza cartuccia:** il programma si carica e si lista, ma il comando dà `?SYNTAX ERROR`.
 
 ### Hardware
@@ -344,7 +381,7 @@ Una cartuccia può aggiungere fino a 128 parole al BASIC, come faceva il Super E
 
 Il computer ha una porta nastro identica a quella del C64, un’uscita RGB analogica, una composita monocromatica, due SID in stereo, la tastiera e due porte joystick. Esiste in versione NTSC e PAL; dove non è indicato, i valori sono NTSC.
 
-*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.15)*
+*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.16)*
 
 CPU 65C816 · 2,86 MHz\
 ROM interna · 64 KB: Kernal e BASIC\
@@ -472,6 +509,7 @@ Nel C64 i joystick condividono le linee con la tastiera e possono generare tasti
 | Porta A | Colonne della tastiera | PA0-PA2 nastro, PA3-PA7 joystick 2 |
 | Porta B | Righe della tastiera | PB0-PB4 joystick 1, PB5-PB7 libere |
 | FLAG | Lettura del nastro | Libera |
+| Timer A | Interrupt a 60 Hz del Kernal | Libero |
 | Interrupt | IRQ | NMI |
 
 ### Versioni NTSC e PAL
@@ -678,7 +716,7 @@ L’emulatore è una pagina web scritta in TypeScript, che si apre su telefono e
 | --- | --- | --- |
 | 1. Chip video (fatto) | Testo 80×25 e 128 sprite in movimento, letti da una finestra da 64 KB | Accessi per linea (massimo 182), limite di 30 sprite 32×32, collisioni |
 | 2. CPU e mappa della memoria (fatto) | 65C816, RAM, ROM, registri e interrupt | [Test pubblici](https://github.com/SingleStepTests/65816) istruzione per istruzione |
-| 3. Kernal minimo | Avvio, schermo, tastiera e font nuovo | Programmi di prova in linguaggio macchina |
+| 3. Kernal minimo (fatto) | Avvio, schermo, tastiera e font nuovo | Programmi di prova in linguaggio macchina |
 | 4. BASIC 2.5 | V2 dal [codice Microsoft](https://github.com/microsoft/BASIC-M6502) con licenza MIT, poi le 10 parole nuove | Programmi V2 di prova |
 | 5. Resto della macchina | SID, nastro, joystick, cartuccia e PAL | Prove per singola periferica |
 
@@ -691,17 +729,22 @@ Il passo 1 conferma i conti sul numero di accessi: 30 sprite da 32×32 e 2 da 8�
 
 Il passo 2 usa una CPU già scritta: il nucleo 65C816 di [nes-emu](https://github.com/lmajamaa/nes-emu), con licenza MIT. Su 5.080.400 prove pubbliche ne supera 5.080.136. Le altre 264 sono tutte lo stesso caso raro del modo emulazione, che il C24 usa solo all’accensione.
 
-Un programma di prova in ROM sposta 128 sprite e cambia un colore a ogni linea. Occupa l’81% del tempo della CPU in NTSC e il 68% in PAL, e scrive ogni colore entro 38 cicli dall’inizio della linea.
+Un programma di prova in ROM sposta 128 sprite e cambia un colore a ogni linea. Con il Kernal del passo 3 occupa l’83% del tempo della CPU in NTSC e il 70% in PAL, e scrive ogni colore entro 44 cicli dall’inizio della linea.
+
+Il passo 3 aggiunge un Kernal scritto da zero, perché quelli esistenti non si possono riusare: quello del [Commander X16](https://github.com/X16Community/x16-rom) contiene codice Commodore con licenza commerciale, quello del [MEGA65](https://github.com/MEGA65/open-roms) è LGPL. Occupa circa 3 KB dei 16 previsti, si avvia in circa 50 ms e a riposo usa il 2-3% della CPU. Tastiera e orologio passano da una CIA emulata, tradotta dal progetto [ChronoCoders/C64](https://github.com/ChronoCoders/C64) con licenza MIT.
+
+Al posto del BASIC c’è un segnaposto che legge le righe e conosce solo il comando `DEMO`.
 
 ## Questioni aperte
 
-Nessuna di queste domande blocca il passo 3 dell’emulatore, cioè il Kernal minimo.
+Nessuna di queste domande blocca il passo 4 dell’emulatore, cioè il BASIC 2.5.
 
 - [ ] Da quale Commodore deriva l’architettura? Proposta: il C256, successore del C128 mai prodotto, per il quale [Dave Haynie sperava di usare il 65816](https://dfarq.homeip.net/65c816-cpu-the-chip-in-the-apple-iigs-snes-and-more/).
 - [ ] Serve un’unità a dischi? Sulla CIA 2 restano 3 linee libere, ma il bus seriale del C64 [ne usa 5](https://www.commodore.ca/manuals/funet/cbm/schematics/computers/c64/manual-html/Page_13.html): ATN in uscita, CLK e DATA sia in uscita sia in ingresso.
 - [ ] Il chip deve fare anche da DMA nel VBlank? Gli restano almeno 10.650 accessi liberi per quadro, circa 21 KB copiati da RAM a RAM. La CPU da sola impiega quasi 10 quadri per copiare 64 KB.
 - [ ] I 2 bit liberi della cella servono ad arrivare a 1.024 caratteri?
 - [ ] Vanno bene i dettagli delle estensioni su cartuccia: tabella delle parole, prefisso `$FE` e routine `EXTEND`?
+- [ ] Vanno bene i dettagli del Kernal: minuscole con SHIFT al posto dei semigrafici, 8 tinte per il testo, nomi e ordine delle routine?
 
 ## Riferimento: la S-PPU del Super Nintendo
 
@@ -726,6 +769,7 @@ Il periodo di progettazione, tra il 1986 e il 1988, è una stima. [NamuWiki](htt
 
 | Versione | Data | Contenuto |
 | --- | --- | --- |
+| 0.16 | 29 dicembre 2026 | Kernal minimo nell’emulatore: routine, vettori, uso della memoria, codici dei caratteri e tastiera. Font da 1 KB in ROM |
 | 0.15 | 29 dicembre 2026 | Emulatore con CPU e mappa della memoria, primo programma in ROM. Proposti i dettagli su interrupt, ROM ripetuta e banchi vuoti |
 | 0.14 | 29 dicembre 2026 | Nome C24 e repository su GitHub. Emulatore del chip video; confermate le scelte su sprite, colore 0 e formato dei dati, proposti i bit dei registri |
 | 0.13 | 28 dicembre 2026 | BASIC 2.5 al posto del BASIC a interi: V2 del C64 con numeri reali, 10 parole nuove, estensioni su cartuccia. Emulatore come prima realizzazione |

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C24, type Opzioni } from '../src/macchina/c24.ts';
-import { ROM } from '../src/rom/rom.ts';
 
 // ROM minima: programma all'indirizzo $00:E000, interrupt nativo a $00:F000.
 function macchina(programma: number[], { interrupt = [0x40], ...altro }: Partial<Opzioni> & { interrupt?: number[] } = {}) {
@@ -83,23 +82,31 @@ test('WAI aspetta l\'interrupt di linea del chip video', () => {
   assert.ok(m.cicliAttesa > 90 * 182);
 });
 
-test('il programma in ROM: colori entro l\'HBlank, 128 sprite, tempo sufficiente', () => {
-  for (const standard of ['NTSC', 'PAL'] as const) {
-    const m = new C24({ rom: ROM, standard });
-    for (let i = 0; i < 5; i++) m.eseguiQuadro();
-    // La CPU deve scrivere il colore prima che la linea diventi visibile: i
-    // primi 54 cicli sono di HBlank.
-    let ultimo = 0;
-    const scrivi = m.ppu.scrivi.bind(m.ppu);
-    m.ppu.scrivi = (r, v) => {
-      if (r === 0x0b && m.ppu.linea < 200) ultimo = Math.max(ultimo, m.ciclo);
-      scrivi(r, v);
-    };
-    let lavoro = 0;
-    for (let i = 0; i < 60; i++) lavoro = Math.max(lavoro, m.eseguiQuadro());
-    assert.ok(ultimo > 0 && ultimo <= 54, `colore scritto al ciclo ${ultimo}`);
-    assert.ok(lavoro < 0.9, `CPU occupata al ${Math.round(lavoro * 100)}%`);
-    assert.equal(Math.max(...m.ppu.saltatiLinea), 0);
-    assert.ok(Math.max(...m.ppu.spriteLinea) > 10);
+test('la CIA 1 chiede un IRQ, la CIA 2 un NMI sul fronte', () => {
+  for (const [cia, vettore] of [[0xdc, 0xffee], [0xdd, 0xffea]]) {
+    const m = macchina([
+      0x18, 0xfb,                       // CLC, XCE: modo nativo
+      0xa9, 0x81, 0x8d, 0x0d, cia,      // timer A
+      0xa9, 0x20, 0x8d, 0x04, cia, 0x9c, 0x05, cia,
+      0xa9, 0x19, 0x8d, 0x0e, cia,      // una volta sola
+      0x58, 0x80, 0xfe,                 // CLI, BRA su se stessa
+    ], { interrupt: [FERMA] });
+    m.leggi(0);
+    (m as unknown as { rom: Uint8Array }).rom.set([0x00, 0xf0], vettore);
+    for (let i = 0; i < 300 && !m.cpu.stopped; i++) m.passo();
+    assert.equal(m.cpu.stopped, true);
+    assert.equal(m.cpu.pc, 0xf001);
+  }
+});
+
+test('la CIA conta alla frequenza giusta in NTSC e in PAL', () => {
+  for (const [standard, divisore] of [['NTSC', 28], ['PAL', 29]] as const) {
+    const m = macchina([0x80, 0xfe], { standard });
+    m.scrivi(0xdc0e, 0x01);
+    const prima = m.cia1.leggi(4) | (m.cia1.leggi(5) << 8);
+    const inizio = m.cicli;
+    for (let i = 0; i < 100_000; i++) m.passaCiclo();
+    const contati = prima - (m.cia1.leggi(4) | (m.cia1.leggi(5) << 8));
+    assert.ok(Math.abs(contati - (m.cicli - inizio) * 10 / divisore) < 5);
   }
 });

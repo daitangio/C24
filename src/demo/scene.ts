@@ -216,17 +216,13 @@ const troppi: Scena = {
 const caratteri: Scena = {
   id: 'caratteri',
   nome: 'Caratteri',
-  testo: 'Il font nuovo, 1 bit per pixel in ROM, espanso in RAM a 3 bit. Ogni cella sceglie una delle 8 palette e i flip.',
+  testo: 'Il font, 1 bit per pixel in ROM, espanso in RAM a 3 bit: semigrafici, accentate e ASCII. Ogni cella sceglie una delle 8 palette e i flip.',
   avvia(m) {
     tinte(m);
     const coppie = [['#17202b', '#f4f1e4'], ['#d83a3a', '#fff3d6'], ['#e08a1e', '#2a1a08'], ['#f0cf4a', '#2a2408'], ['#3a9a5e', '#f7ffe6'], ['#1f82a0', '#f2fbff'], ['#8450a0', '#fbf2ff'], ['#d8cbb4', '#2a241c']];
     coppie.forEach((c, i) => palette(m, i, c));
-    m.scrivi(3, 1, 'ASCII da 32 a 126 e accentate');
-    for (let c = 32; c < 134; c++) {
-      if (c === 127) continue;
-      const i = c - 32;
-      m.cella(3 + (i % 16) * 2, 3 + (i >> 4) * 2, c, 0);
-    }
+    m.scrivi(3, 1, 'I 128 caratteri del font');
+    for (let c = 0; c < 128; c++) m.cella(3 + (c % 16) * 2, 3 + (c >> 4) * 2, c, 0);
     m.scrivi(42, 1, '8 palette per il testo');
     for (let p = 0; p < 8; p++) m.scrivi(42, 3 + p, `  Palette ${p}: sfondo e testo      `, p);
     m.scrivi(42, 12, 'Flip di ogni cella');

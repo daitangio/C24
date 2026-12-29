@@ -1,0 +1,23 @@
+// La parte pubblica del Kernal: jump table, vettori e uso della memoria.
+//
+// Da qui nascono sia le costanti dell'assembly (rom/dati/kernal.inc) sia quelle
+// usate dai test. Una voce nuova si aggiunge in fondo, così le altre non
+// cambiano indirizzo.
+
+// Voci da 4 byte da $00:FE00, da chiamare con JSL.
+export const JUMP_TABLE = 0xfe00;
+export const VOCI = [
+  'CINT', 'IOINIT', 'RESTOR', 'CHROUT', 'CHRIN', 'GETIN', 'STOP', 'STROUT',
+  'PLOT', 'CURSOR', 'COLOR', 'RDTIM', 'SETTIM',
+] as const;
+export type Voce = typeof VOCI[number];
+export const indirizzoVoce = (voce: Voce): number => JUMP_TABLE + VOCI.indexOf(voce) * 4;
+
+// Vettori in RAM da 3 byte. I primi tre servono gli interrupt, gli altri
+// permettono di sostituire una routine.
+export const VETTORI = 0x0300;
+export const NOMI_VETTORI = ['IRQ', 'NMI', 'BRK', 'CHROUT', 'CHRIN', 'GETIN', 'STOP'] as const;
+export const indirizzoVettore = (nome: typeof NOMI_VETTORI[number]): number => VETTORI + NOMI_VETTORI.indexOf(nome) * 3;
+
+// Finestra video nel banco $01.
+export const FINESTRA = { BANCO: 0x01, MAPPA: 0x0000, CARATTERI: 0x1000, SPRITE: 0x3000, IMMAGINI: 0x3400 } as const;

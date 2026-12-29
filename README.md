@@ -17,15 +17,15 @@ Tutti i dettagli sono in [docs/specifiche.md](docs/specifiche.md).
 
 ## Stato
 
-Le specifiche sono alla versione 0.15. L'emulatore cresce un passo alla volta:
+Le specifiche sono alla versione 0.16. L'emulatore cresce un passo alla volta:
 
 - [x] Chip video: testo, sprite e conteggio degli accessi in memoria
 - [x] CPU 65C816, mappa della memoria e interrupt
-- [ ] Kernal minimo
+- [x] Kernal minimo: avvio, schermo, tastiera, orologio
 - [ ] BASIC 2.5
 - [ ] SID, nastro, joystick, cartuccia e PAL completo
 
-La ROM contiene per ora un programma di prova in linguaggio macchina.
+Al posto del BASIC la ROM contiene un segnaposto: legge le righe e conosce solo il comando `DEMO`, che avvia un programma in linguaggio macchina.
 
 ## Provarlo
 
@@ -41,7 +41,7 @@ npm run build # costruisce solo la pagina, nella cartella dist/
 Per modificare la ROM serve anche l'assemblatore del progetto [cc65](https://cc65.github.io):
 
 ```sh
-npm run rom   # assembla rom/prova.s e riscrive src/rom/rom.ts
+npm run rom   # assembla i sorgenti in rom/ e riscrive src/rom/rom.ts
 ```
 
 Per provare la CPU con tutti i 5 milioni di casi pubblici (circa 3 GB):
@@ -57,12 +57,12 @@ Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamen
 
 - `docs/specifiche.md`: le specifiche complete
 - `src/cpu/`: la CPU 65C816
-- `src/chip/`: il chip video, una linea per volta, e la scrittura dei suoi formati
-- `src/macchina/`: il computer, cioè bus, memoria e interrupt
-- `src/rom/`: il font e la ROM assemblata
+- `src/chip/`: il chip video, una linea per volta, la scrittura dei suoi formati e la CIA
+- `src/macchina/`: il computer, cioè bus, memoria, interrupt e tastiera
+- `src/rom/`: il font, la parte pubblica del Kernal e la ROM assemblata
 - `src/demo/`: le scene di prova del chip video
 - `src/pagina/`: la pagina
-- `rom/`: i sorgenti in assembly della ROM
+- `rom/`: i sorgenti in assembly, cioè `kernal.s`, `pronto.s` (segnaposto del BASIC) e `prova.s` (comando `DEMO`)
 - `strumenti/`: costruzione della pagina e della ROM, server locale, prova completa della CPU
 - `test/`: i test
 - `dist/`: la pagina costruita, non inclusa nel repository
@@ -74,4 +74,5 @@ Chi modifica il codice, persona o agente, trova le regole in [AGENTS.md](AGENTS.
 Il progetto ha licenza [MIT](LICENSE). Usa anche, sempre con licenza MIT:
 
 - la CPU 65C816 di [nes-emu](https://github.com/lmajamaa/nes-emu), Copyright (c) 2019-2026 lmajamaa: [testo della licenza](src/cpu/LICENZA-nes-emu.txt)
+- la CIA 6526 di [ChronoCoders/C64](https://github.com/ChronoCoders/C64), tradotta da C, Copyright (c) 2026 Altug Tatlisu: [testo della licenza](src/chip/LICENZA-ChronoCoders-C64.txt)
 - un campione delle prove di [SingleStepTests/65816](https://github.com/SingleStepTests/65816), Copyright (c) Thomas Harte et al.: [testo della licenza](test/dati/LICENZA-SingleStepTests.txt)

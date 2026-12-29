@@ -1,6 +1,6 @@
 {
   "name": "c24",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "Emulatore del C24, un computer immaginario del 1988 con chip video ispirato alla S-PPU",
   "license": "MIT",

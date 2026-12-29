@@ -6,6 +6,7 @@ import { Macchina } from '../demo/macchina.ts';
 import type { PPU, Uso } from '../chip/ppu.ts';
 import { SCENE, eseguiScena, type Animazione, type Scena } from '../demo/scene.ts';
 import { C24 } from '../macchina/c24.ts';
+import { combinazione, posizione } from '../macchina/tastiera.ts';
 import { ROM } from '../rom/rom.ts';
 
 function id<T extends HTMLElement = HTMLElement>(nome: string): T {
@@ -22,14 +23,25 @@ function contesto(tela: HTMLCanvasElement): CanvasRenderingContext2D {
 
 const CLOCK_PIXEL: Record<Standard, number> = { NTSC: 14_318_182, PAL: 14_187_580 };
 
-const PROGRAMMA = {
-  id: 'programma',
-  nome: 'Programma in ROM',
-  testo: 'La CPU 65C816 emulata esegue un programma in linguaggio macchina. A ogni linea un interrupt cambia il colore del cielo; a ogni quadro il programma sposta 128 sprite.',
-};
+// Scene eseguite da tutto il computer: si accende e, se c'è un comando, lo batte.
+interface Accensione { id: string; nome: string; testo: string; comando: string }
 
-// Le scene in TypeScript usano solo il chip video; il programma in ROM usa tutta
-// la macchina. In entrambi i casi la pagina guarda "ppu".
+const COMPUTER: Accensione = {
+  id: 'computer',
+  nome: 'Computer',
+  testo: 'Il C24 appena acceso, con il suo Kernal. Tocca lo schermo e scrivi: puoi muoverti e correggere ovunque. Il BASIC arriva con il prossimo passo, per ora c\'è solo il comando DEMO.',
+  comando: '',
+};
+const DEMO: Accensione = {
+  id: 'demo',
+  nome: 'Linguaggio macchina',
+  testo: 'Un programma in ROM. A ogni linea un interrupt cambia il colore del cielo; a ogni quadro il programma sposta 128 sprite. RUN/STOP torna al Kernal.',
+  comando: 'demo\n',
+};
+const ACCENSIONI = [COMPUTER, DEMO];
+
+// Le scene in TypeScript usano solo il chip video, le altre tutta la macchina. In
+// entrambi i casi la pagina guarda "ppu".
 const macchina = new Macchina();
 let computer: C24 | null = null;
 let animazione: Animazione | null = null;
@@ -39,7 +51,9 @@ let tempo = 0;
 let lavoro = 0;
 let standard: Standard = 'NTSC';
 let spriteAccesi = true;
-let fermo = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let fermo = false;
+let attuale: Accensione | Scena = COMPUTER;
+const pocoMovimento = matchMedia('(prefers-reduced-motion: reduce)');
 
 const schermo = contesto(id<HTMLCanvasElement>('schermo'));
 
@@ -99,24 +113,33 @@ function avanza(): void {
   else if (animazione) eseguiScena(macchina, animazione, tempo++);
 }
 
-function scegli(scena: typeof PROGRAMMA | Scena): void {
+function scegli(scena: Accensione | Scena): void {
+  attuale = scena;
   tempo = 0;
-  if (!('avvia' in scena)) {
-    animazione = null;
-    computer = new C24({ rom: ROM, standard });
-    ppu = computer.ppu;
-  } else {
+  if ('avvia' in scena) {
     computer = null;
     ppu = macchina.ppu;
     ppu.standard = standard;
     macchina.azzera();
     animazione = scena.avvia(macchina);
+  } else {
+    animazione = null;
+    computer = new C24({ rom: ROM, standard });
+    ppu = computer.ppu;
   }
   quadro = immagineDi(ppu);
-  // I primi quadri servono alla preparazione: l'avvio del programma ne prende 3.
-  for (let i = 0; i < 6; i++) avanza();
   id('testo').textContent = scena.testo;
+  id('speciali').hidden = tasti.disabled = !computer;
   for (const b of pulsanti) b.setAttribute('aria-pressed', String(b.dataset.id === scena.id));
+  // Il computer deve girare per rispondere alla tastiera, le scene no.
+  impostaPausa(pocoMovimento.matches && scena !== COMPUTER);
+  // I primi quadri servono all'avvio: prima il Kernal non legge la tastiera. Se
+  // la scena parte ferma si aspetta anche che il comando sia eseguito.
+  for (let i = 0; i < 6; i++) avanza();
+  if (!('avvia' in scena)) {
+    computer?.tastiera.batti(scena.comando);
+    for (let i = 0; fermo && i < 60; i++) avanza();
+  }
   mostra();
   mostraNumeri();
 }
@@ -126,12 +149,141 @@ function impostaPausa(valore: boolean): void {
   id('pausa').textContent = fermo ? 'Riprendi' : 'Pausa';
 }
 
-const pulsanti = [PROGRAMMA, ...SCENE].map((s) => {
+// ---- Tastiera ---------------------------------------------------------------
+//
+// Un'area di testo trasparente sopra lo schermo riceve ciò che si scrive. Con una
+// tastiera vera bastano gli eventi dei tasti; quelle dei telefoni spesso non li
+// mandano, e allora si guarda come cambia il testo.
+const tasti = id<HTMLTextAreaElement>('tasti');
+const SHIFT = posizione('SHIFT');
+const FISICI: Record<string, number[]> = {
+  Enter: [posizione('RETURN')],
+  Backspace: [posizione('DEL')],
+  Delete: [posizione('DEL')],
+  Insert: [SHIFT, posizione('DEL')],
+  Home: [posizione('HOME')],
+  Escape: [posizione('STOP')],
+  ArrowRight: [posizione('DESTRA')],
+  ArrowLeft: [SHIFT, posizione('DESTRA')],
+  ArrowDown: [posizione('GIU')],
+  ArrowUp: [SHIFT, posizione('GIU')],
+};
+
+// CTRL e C= dei pulsanti valgono per il tasto seguente.
+let modificatore: number | null = null;
+function impostaModificatore(nuovo: number | null): void {
+  modificatore = nuovo;
+  for (const b of id('speciali').querySelectorAll<HTMLElement>('[data-tieni]')) {
+    b.setAttribute('aria-pressed', String(Number(b.dataset.tieni) === nuovo));
+  }
+}
+
+function conModificatore(premuti: number[]): number[] {
+  if (modificatore === null) return premuti;
+  const insieme = [modificatore, ...premuti.slice(-1)];
+  impostaModificatore(null);
+  return insieme;
+}
+
+function scrivi(testo: string): void {
+  for (const lettera of testo) {
+    const premuti = combinazione(lettera);
+    if (premuti) computer?.tastiera.battiTasti(...conModificatore(premuti));
+  }
+}
+
+tasti.addEventListener('keydown', (e) => {
+  if (!computer || e.isComposing) return;
+  // Con AltGr si scrivono caratteri normali; le altre combinazioni sono del browser.
+  if ((e.ctrlKey || e.metaKey) && !e.getModifierState('AltGraph')) return;
+  const carattere = [...e.key].length === 1;
+  const premuti = carattere ? combinazione(e.key) : FISICI[e.key];
+  if (!premuti && !carattere) return;
+  e.preventDefault();
+  if (premuti && !e.repeat) {
+    computer.tastiera.premi(e.code || e.key, e.key === 'Home' && e.shiftKey ? [SHIFT, ...premuti] : conModificatore(premuti));
+  }
+});
+tasti.addEventListener('keyup', (e) => computer?.tastiera.lascia(e.code || e.key));
+tasti.addEventListener('blur', () => computer?.tastiera.lasciaTutti());
+tasti.addEventListener('paste', (e) => {
+  e.preventDefault();
+  scrivi(e.clipboardData?.getData('text') ?? '');
+});
+
+// Gli spazi iniziali fanno sentire anche la cancellazione su un'area vuota.
+const VUOTO_TASTI = '    ';
+let scritto = VUOTO_TASTI;
+function svuotaTasti(): void {
+  tasti.value = scritto = VUOTO_TASTI;
+  tasti.setSelectionRange(VUOTO_TASTI.length, VUOTO_TASTI.length);
+}
+tasti.addEventListener('focus', svuotaTasti);
+tasti.addEventListener('input', (e) => {
+  const nuovo = tasti.value;
+  let uguali = 0;
+  while (uguali < nuovo.length && nuovo[uguali] === scritto[uguali]) uguali++;
+  for (let i = scritto.length; i > uguali; i--) computer?.tastiera.battiTasti(...FISICI.Backspace);
+  scrivi(nuovo.slice(uguali));
+  scritto = nuovo;
+  if (!(e instanceof InputEvent && e.isComposing)) svuotaTasti();
+});
+tasti.addEventListener('compositionend', svuotaTasti);
+
+const SPECIALI: [nome: string, etichetta: string, premi: () => void, tieni?: number][] = [
+  ['STOP', 'RUN/STOP', () => batti(posizione('STOP'))],
+  ['RESTORE', 'RUN/STOP con RESTORE, riavvia il Kernal', () => riavvia()],
+  ['CTRL', 'CTRL per il tasto seguente', () => tieni(posizione('CTRL')), posizione('CTRL')],
+  ['C=', 'C= per il tasto seguente', () => tieni(posizione('C=')), posizione('C=')],
+  ['HOME', 'HOME, cursore in alto a sinistra', () => batti(posizione('HOME'))],
+  ['CLR', 'CLR, pulisce lo schermo', () => batti(SHIFT, posizione('HOME'))],
+  ['INST', 'INST, apre un posto', () => batti(SHIFT, posizione('DEL'))],
+  ['DEL', 'DEL, cancella', () => batti(posizione('DEL'))],
+  ['←', 'Cursore a sinistra', () => batti(...FISICI.ArrowLeft)],
+  ['↑', 'Cursore in su', () => batti(...FISICI.ArrowUp)],
+  ['↓', 'Cursore in giù', () => batti(...FISICI.ArrowDown)],
+  ['→', 'Cursore a destra', () => batti(...FISICI.ArrowRight)],
+];
+const batti = (...premuti: number[]): void => computer?.tastiera.battiTasti(...premuti);
+const tieni = (tasto: number): void => impostaModificatore(modificatore === tasto ? null : tasto);
+
+// RESTORE da solo non fa nulla: il pulsante preme anche RUN/STOP, come si fa con
+// due mani sulla tastiera vera.
+function riavvia(): void {
+  if (!computer) return;
+  const stop = posizione('STOP');
+  const { matrice } = computer.tastiera;
+  batti(stop);
+  for (let i = 0; i < 8 && !(matrice[stop >> 3] & (1 << (stop & 7))); i++) avanza();
+  computer.restore();
+}
+
+id('speciali').append(...SPECIALI.map(([nome, etichetta, premi, tasto]) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = nome;
+  b.ariaLabel = etichetta;
+  if (tasto !== undefined) {
+    b.dataset.tieni = String(tasto);
+    b.setAttribute('aria-pressed', 'false');
+  }
+  // Chi sta scrivendo non perde il fuoco, e il telefono non chiude la tastiera.
+  b.onpointerdown = (e) => e.preventDefault();
+  b.onmousedown = (e) => e.preventDefault();
+  b.onclick = premi;
+  return b;
+}));
+
+// ---- Comandi della pagina ---------------------------------------------------
+const pulsanti = [...ACCENSIONI, ...SCENE].map((s) => {
   const b = document.createElement('button');
   b.type = 'button';
   b.dataset.id = s.id;
   b.textContent = s.nome;
-  b.onclick = () => scegli(s);
+  b.onclick = () => {
+    scegli(s);
+    if (s === COMPUTER) tasti.focus({ preventScroll: true });
+  };
   return b;
 });
 id('scene').append(...pulsanti);
@@ -142,10 +294,11 @@ id('sprite').onclick = () => {
   id('sprite').setAttribute('aria-pressed', String(spriteAccesi));
   if (fermo) { avanza(); mostra(); mostraNumeri(); }
 };
+// NTSC e PAL sono due modelli diversi: cambiare vuol dire riaccendere.
 id('pal').onclick = () => {
   standard = standard === 'PAL' ? 'NTSC' : 'PAL';
-  ppu.standard = standard;
   id('pal').setAttribute('aria-pressed', String(standard === 'PAL'));
+  scegli(attuale);
 };
 
 let ultimo = 0;
@@ -166,6 +319,6 @@ function ciclo(adesso: number): void {
 }
 
 preparaMetro();
-scegli(PROGRAMMA);
-impostaPausa(fermo);
+svuotaTasti();
+scegli(COMPUTER);
 requestAnimationFrame(ciclo);

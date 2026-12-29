@@ -1,15 +1,17 @@
-; ROM di prova del C24: mongolfiere in linguaggio macchina.
+; Dimostrazione in linguaggio macchina: le mongolfiere.
 ;
-; La CPU parte da qui all'accensione. Prepara la finestra video nel banco $01,
-; poi:
+; Si chiama con JSL e termina con RUN/STOP. Usa la finestra video del Kernal:
 ;   - a ogni linea un interrupt cambia il colore del cielo;
 ;   - a ogni quadro il programma principale sposta 128 sprite.
 ;
 ; La pagina diretta sta su $D000: i registri del chip video si raggiungono con le
 ; istruzioni più corte. Il banco dati resta $01, dove ci sono grafica e variabili.
+; Finché gira non chiama il Kernal, che userebbe altri valori per entrambi.
 
         .p816
         .smart  off
+        .include "dati/kernal.inc"
+        .export demo
 
 ; Registri del chip video, come distanza da $D000
 CONTROLLO  = $00
@@ -22,11 +24,12 @@ SPRITE     = $08
 PALETTE    = $0A
 COLORE     = $0B
 
+CIA1_PRA   = $00DC00
+CIA1_PRB   = $00DC01
+CIA1_ICR   = $00DC0D
+
 ; Finestra video, nel banco $01
-W_MAPPA    = $0000
-W_CARATT   = $1000
-W_TABELLA  = $3000
-W_GRANDE   = $3400              ; mongolfiera 32x32
+W_GRANDE   = W_IMMAGINI         ; mongolfiera 32x32
 W_UCCELLO  = $3580              ; due immagini 8x8
 
 ; Variabili e tabelle copiate dalla ROM, sempre nel banco $01
@@ -48,10 +51,9 @@ GIRO_G     = 720 * 64           ; ampiezza del percorso, in 64esimi
 GIRO_U     = 760 * 64
 STATO_RIGA = W_MAPPA + 24 * 160
 
-        .segment "FONT"
-        .incbin "dati/font.bin"
+        .import font
 
-        .segment "DATI"
+        .segment "DEMO"
 d_mappa:    .incbin "dati/mappa.bin"
 d_mappa_f:
 d_tess_a:   .incbin "dati/tessere-a.bin"    ; caratteri da 0 a 31
@@ -72,28 +74,28 @@ d_tabelle_f:
         mvn     #^da, #$01
 .endmacro
 
-        .segment "CODICE"
-        .a8
-        .i8
-avvio:
+demo:
+        php
+        phb
+        phd
         sei
-        clc
-        xce                             ; modo nativo
         rep     #$38                    ; registri a 16 bit, niente decimale
         .a16
         .i16
-        ldx     #$1FFF
-        txs
         lda     #$D000
         tcd
-
-        stz     CONTROLLO               ; video spento; azzera anche STATO
-        lda     #W_MAPPA
-        sta     MAPPA
-        lda     #W_CARATT
-        sta     CARATTERI
-        lda     #W_TABELLA
-        sta     SPRITE
+        sep     #$20
+        .a8
+        stz     CONTROLLO               ; video spento
+        lda     #$7F                    ; ferma l'interrupt a 60 Hz del Kernal
+        sta     f:CIA1_ICR
+        lda     f:CIA1_ICR
+        lda     #^interrupt
+        sta     f:V_IRQ + 2
+        rep     #$20
+        .a16
+        lda     #.loword(interrupt)
+        sta     f:V_IRQ
 
         copia   d_mappa, d_mappa_f, W_MAPPA + 16 * 160
         copia   d_tess_a, d_tess_a_f, W_CARATT
@@ -109,19 +111,19 @@ avvio:
         dex
         bpl     :-
 
-; Il font passa da 1 a 3 bit per pixel: un byte ogni 4, il resto è già zero.
+; I caratteri della riga di stato: un byte ogni 4, il resto è già zero.
         ldx     #32 * 8
         ldy     #32 * 32
         sep     #$20
         .a8
-:       lda     f:$804000,x
+:       lda     f:font,x
         sta     W_CARATT,y
         iny
         iny
         iny
         iny
         inx
-        cpx     #134 * 8
+        cpx     #127 * 8
         bne     :-
 
         stz     PALETTE
@@ -132,8 +134,6 @@ avvio:
         cpx     #256
         bne     :-
 
-        lda     #$01
-        sta     BANCO
         rep     #$20
         .a16
 
@@ -141,9 +141,9 @@ avvio:
         ldx     #0
         ldy     #0
 :       lda     altezza,x
-        sta     W_TABELLA + 2,y
+        sta     W_SPRITE + 2,y
         lda     #W_GRANDE
-        sta     W_TABELLA + 4,y
+        sta     W_SPRITE + 4,y
         tya
         clc
         adc     #6
@@ -185,7 +185,23 @@ nuovo:
         jsr     muovi_grandi
         jsr     muovi_uccelli
         jsr     scrivi_quadro
-        bra     principale
+
+        sep     #$20
+        .a8
+        lda     #$7F                    ; linea di RUN/STOP
+        sta     f:CIA1_PRA
+        lda     f:CIA1_PRB
+        rep     #$20
+        .a16
+        bmi     principale
+        sei                             ; rimette tutto com'era
+        pld
+        plb
+        jsl     K_RESTOR
+        jsl     K_IOINIT
+        jsl     K_CINT
+        plp
+        rtl
 
 ; Le mongolfiere vanno verso destra e dondolano.
 muovi_grandi:
@@ -208,7 +224,7 @@ muovi_grandi:
         sbc     #40                     ; entra dal bordo sinistro
         and     #$03FF
         ora     attributi,x
-        sta     W_TABELLA,y
+        sta     W_SPRITE,y
 
         lda     fase,x
         inc
@@ -222,7 +238,7 @@ muovi_grandi:
         clc
         adc     altezza,x
         and     #$00FF
-        sta     W_TABELLA + 2,y
+        sta     W_SPRITE + 2,y
 
         tya
         clc
@@ -259,13 +275,13 @@ muovi_uccelli:
         sbc     #60
         and     #$03FF
         ora     attributi,x
-        sta     W_TABELLA,y
+        sta     W_SPRITE,y
         lda     scambio
         eor     #$0020                  ; il vicino ha le ali all'opposto
         sta     scambio
         clc
         adc     #W_UCCELLO
-        sta     W_TABELLA + 4,y
+        sta     W_SPRITE + 4,y
         tya
         clc
         adc     #6
@@ -336,12 +352,3 @@ interrupt:
         plx
         pla
         rti
-
-niente: rti
-
-        .segment "VETTORI"
-; Modo nativo: COP, BRK, ABORT, NMI, riservato, IRQ
-        .addr   niente, niente, niente, niente, niente, interrupt
-        .res    4, $FF
-; Modo emulazione: COP, riservato, ABORT, NMI, RESET, IRQ/BRK
-        .addr   niente, niente, niente, niente, avvio, niente

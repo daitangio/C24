@@ -40,8 +40,31 @@ p { margin: 0; max-width: 68ch; }
 }
 canvas { display: block; width: 100%; image-rendering: pixelated; }
 #schermo { aspect-ratio: 4 / 3; }
+.vetro { position: relative; }
+/* Trasparente ma non nascosta, così riceve tocchi e tastiera. I 16 pixel evitano
+   che il telefono ingrandisca la pagina. */
+#tasti {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  resize: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font-size: 16px;
+  cursor: text;
+}
+#tasti::selection { background: transparent; }
+#tasti:focus { outline: 3px solid var(--mappa); outline-offset: 2px; }
+#tasti:disabled { cursor: default; }
 #metro { height: 100%; }
 
+.speciali { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; margin: 0 10px 24px; }
+.speciali[hidden] { display: none; }
+.speciali button { padding: 0 2px; font-size: 14px; white-space: nowrap; }
 .scene, .comandi { display: flex; flex-wrap: wrap; gap: 8px; }
 button {
   min-height: 44px;
@@ -77,6 +100,10 @@ a { color: inherit; font-weight: 600; }
 @media (max-width: 700px) {
   .monitor { grid-template-columns: minmax(0, 1fr); padding: 10px; margin-inline: 4px; box-shadow: 0 0 0 1px #000, 0 0 0 5px var(--rilievo), 0 0 0 6px var(--bordo); }
   #metro { height: 96px; }
+  /* Mentre si scrive, lo schermo e i tasti devono stare sopra la tastiera. */
+  .monitor:has(#tasti:focus) #metro { display: none; }
+  .speciali { grid-template-columns: repeat(6, auto); margin-inline: 4px; }
+  .speciali button { font-size: 13px; }
   dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .scene button { flex: 1 1 40%; }
 }

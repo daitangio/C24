@@ -6,11 +6,14 @@
 
 import Cpu65816 from '../cpu/cpu65816.ts';
 import { PPU } from '../chip/ppu.ts';
+import { Cia } from '../chip/cia.ts';
 import { ACCESSI_PER_LINEA, type Standard } from '../chip/parametri.ts';
+import { Tastiera } from './tastiera.ts';
 
 export const CICLI_CPU_PER_LINEA = ACCESSI_PER_LINEA;
 
-// Durate in periodi del quarzo da 28,636 MHz (28,375 in PAL).
+// Durate in periodi del quarzo.
+const QUARZO: Record<Standard, number> = { NTSC: 28_636_364, PAL: 28_375_160 };
 const PERIODI_CPU = 10;
 const PERIODI_LENTI: Record<Standard, number> = { NTSC: 28, PAL: 29 };
 
@@ -24,6 +27,9 @@ export class C24 {
   readonly ram = new Uint8Array(1 << 20);
   readonly ppu: PPU;
   readonly cpu: Cpu65816;
+  readonly tastiera = new Tastiera();
+  readonly cia1: Cia;
+  readonly cia2: Cia;
 
   // Cicli della CPU dall'accensione, e quanti ne ha passati ferma in WAI.
   cicli = 0;
@@ -33,14 +39,21 @@ export class C24 {
 
   private readonly rom: Uint8Array;
   private cartuccia: Uint8Array | null = null;
-  // Finché SID e CIA non sono emulati, i loro registri ricordano il valore.
-  private readonly lenti = new Uint8Array(0x1000);
+  // Finché i SID non sono emulati, i loro registri ricordano il valore.
+  private readonly sid = new Uint8Array(0x40);
+  // Clock di SID e CIA: durata di un ciclo e parte già trascorsa.
+  private readonly lento: number;
+  private fase = 0;
+  private nmiPrima = false;
 
   constructor({ rom, cartuccia = null, standard = 'NTSC' }: Opzioni) {
     if (rom.length !== 0x10000) throw new Error('La ROM interna è di 64 KB');
     this.rom = rom;
     this.inserisci(cartuccia);
     this.ppu = new PPU(this.ram, { standard });
+    this.lento = PERIODI_LENTI[standard];
+    this.cia1 = new Cia(QUARZO[standard] / this.lento, this.tastiera.piedini);
+    this.cia2 = new Cia(QUARZO[standard] / this.lento);
     this.cpu = new Cpu65816({
       read: (indirizzo) => this.leggi(indirizzo),
       write: (indirizzo, valore) => this.scrivi(indirizzo, valore),
@@ -60,12 +73,20 @@ export class C24 {
 
   reset(): void {
     this.ppu.reg[0] = 0;
+    this.cia1.reset();
+    this.cia2.reset();
     this.cpu.reset();
   }
 
   passaCiclo(): void {
     if (this.cpu.waiting) this.cicliAttesa++;
     this.cicli++;
+    this.fase += PERIODI_CPU;
+    if (this.fase >= this.lento) {
+      this.fase -= this.lento;
+      this.cia1.clock();
+      this.cia2.clock();
+    }
     if (++this.ciclo === CICLI_CPU_PER_LINEA) {
       this.ciclo = 0;
       this.ppu.eseguiLinea();
@@ -75,10 +96,9 @@ export class C24 {
   // Gli accessi a SID e CIA durano un periodo intero del loro clock, a partire
   // dal fronte successivo: da 3 a 6 cicli della CPU.
   private sincronizza(): void {
-    const lento = PERIODI_LENTI[this.ppu.standard];
-    const adesso = this.cicli * PERIODI_CPU;
-    const fine = Math.ceil(adesso / lento) * lento + lento;
-    for (let n = Math.ceil((fine - adesso) / PERIODI_CPU); n > 1; n--) this.passaCiclo();
+    const { fase, lento } = this;
+    const manca = (fase ? lento - fase : 0) + lento;
+    for (let n = Math.ceil(manca / PERIODI_CPU); n > 1; n--) this.passaCiclo();
   }
 
   leggi(indirizzo: number): number {
@@ -110,28 +130,31 @@ export class C24 {
 
   private leggiIO(indirizzo: number): number {
     if (indirizzo <= 0xd00b) return this.ppu.leggi(indirizzo & 0xf);
-    if (dispositivoLento(indirizzo)) {
-      this.sincronizza();
-      return this.lenti[indirizzo & 0xfff];
-    }
-    return 0;
+    if (!dispositivoLento(indirizzo)) return 0;
+    this.sincronizza();
+    if (indirizzo < 0xdc00) return this.sid[indirizzo & 0x3f];
+    return (indirizzo < 0xdd00 ? this.cia1 : this.cia2).leggi(indirizzo & 0xf);
   }
 
   private scriviIO(indirizzo: number, valore: number): void {
     if (indirizzo <= 0xd00b) this.ppu.scrivi(indirizzo & 0xf, valore);
-    else if (dispositivoLento(indirizzo)) {
-      this.sincronizza();
-      this.lenti[indirizzo & 0xfff] = valore;
-    }
+    if (!dispositivoLento(indirizzo)) return;
+    this.sincronizza();
+    if (indirizzo < 0xdc00) this.sid[indirizzo & 0x3f] = valore;
+    else (indirizzo < 0xdd00 ? this.cia1 : this.cia2).scrivi(indirizzo & 0xf, valore);
   }
 
   // Una istruzione, dopo l'eventuale interrupt.
   passo(): void {
-    if (this.ppu.irq) this.cpu.irq();
+    // L'NMI scatta sul fronte, l'IRQ dura finché il dispositivo lo chiede.
+    if (this.cia2.irq && !this.nmiPrima) this.cpu.nmi();
+    this.nmiPrima = this.cia2.irq;
+    if (this.ppu.irq || this.cia1.irq) this.cpu.irq();
     this.cpu.step();
   }
 
-  nmi(): void { this.cpu.nmi(); }
+  // Il tasto RESTORE non sta nella matrice: è collegato all'NMI.
+  restore(): void { this.cpu.nmi(); }
 
   // Esegue la CPU fino all'inizio del quadro successivo e restituisce la parte
   // di tempo in cui ha lavorato, cioè fuori da WAI.
@@ -139,6 +162,7 @@ export class C24 {
     const { quadri } = this.ppu;
     const cicli = this.cicli;
     const attesa = this.cicliAttesa;
+    this.tastiera.quadro();
     while (this.ppu.quadri === quadri) this.passo();
     return 1 - (this.cicliAttesa - attesa) / (this.cicli - cicli);
   }

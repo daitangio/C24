@@ -1,4 +1,4 @@
-// Costruisce la ROM: prepara i dati grafici, assembla rom/prova.s con ca65 e ld65
+// Costruisce la ROM: prepara i dati, assembla i sorgenti in rom/ con ca65 e ld65
 // (progetto cc65, https://cc65.github.io) e scrive src/rom/rom.ts.
 //   npm run rom
 // Se i due programmi non sono nel PATH, indica la cartella in CC65_BIN.
@@ -9,7 +9,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Macchina, FINESTRA, MAPPA, CARATTERI, IMMAGINI } from '../src/demo/macchina.ts';
 import { scenaDi, SFUMATURA } from '../src/demo/scene.ts';
-import { FONT, codice } from '../src/rom/font.ts';
+import { FONT, GLIFI_ALTI, CODICI_GRAFICI, codice } from '../src/rom/font.ts';
+import { CODICI_TASTI } from '../src/macchina/tastiera.ts';
+import { VOCI, NOMI_VETTORI, FINESTRA as FINESTRA_KERNAL, indirizzoVoce, indirizzoVettore } from '../src/rom/kernal.ts';
 
 const cartella = fileURLToPath(new URL('../rom/', import.meta.url));
 const dati = join(cartella, 'dati');
@@ -17,16 +19,30 @@ mkdirSync(dati, { recursive: true });
 const salva = (nome: string, byte: Uint8Array) => writeFileSync(join(dati, nome), byte);
 const parole = (valori: Iterable<number>) => Buffer.from(Uint16Array.from(valori, (v) => v & 0xffff).buffer);
 
-// La grafica è quella della scena in TypeScript: qui si prende com'è in memoria.
+// Costanti e tabelle del Kernal.
+const esa = (v: number) => `$${v.toString(16).toUpperCase().padStart(4, '0')}`;
+const { BANCO, MAPPA: W_MAPPA, CARATTERI: W_CARATT, SPRITE: W_SPRITE, IMMAGINI: W_IMMAGINI } = FINESTRA_KERNAL;
+writeFileSync(join(dati, 'kernal.inc'), `; Generato da strumenti/costruisci-rom.ts a partire da src/rom/kernal.ts.
+${VOCI.map((v) => `K_${v} = ${esa(indirizzoVoce(v))}`).join('\n')}
+N_VOCI = ${VOCI.length}
+${NOMI_VETTORI.map((v) => `V_${v} = ${esa(indirizzoVettore(v))}`).join('\n')}
+${Object.entries({ W_BANCO: BANCO, W_MAPPA, W_CARATT, W_SPRITE, W_IMMAGINI }).map(([n, v]) => `${n} = ${esa(v)}`).join('\n')}
+`);
+salva('font.bin', FONT);
+salva('glifi.bin', GLIFI_ALTI);
+salva('grafici.bin', CODICI_GRAFICI);
+salva('tasti.bin', CODICI_TASTI);
+
+// La grafica della dimostrazione è quella della scena in TypeScript: qui si
+// prende com'è in memoria.
 const m = new Macchina();
 scenaDi('mongolfiere').avvia(m);
 const finestra = m.ram.subarray(FINESTRA, FINESTRA + 0x10000);
-const TESTO = `${' C24   Programma in ROM, eseguito dalla CPU 65C816'.padEnd(74)}$0000 `;
+const TESTO = `${' C24   Linguaggio macchina sulla CPU 65C816   RUN/STOP per uscire'.padEnd(74)}$0000 `;
 const mappa = Buffer.from(finestra.subarray(MAPPA + 16 * 160, MAPPA + 25 * 160));
 for (let i = 1; i < 8 * 160; i += 2) mappa[i] &= ~7; // il paesaggio passa alla palette 0
 [...TESTO].forEach((l, i) => { mappa[8 * 160 + i * 2] = codice(l); mappa[8 * 160 + i * 2 + 1] = 0x22; });
 salva('mappa.bin', mappa);
-salva('font.bin', FONT);
 salva('tessere-a.bin', finestra.subarray(CARATTERI, CARATTERI + 32 * 32));
 salva('tessere-b.bin', finestra.subarray(CARATTERI + 134 * 32, CARATTERI + 256 * 32));
 salva('immagini.bin', finestra.subarray(IMMAGINI, IMMAGINI + 384 + 64));
@@ -61,10 +77,11 @@ metti(0xf800, SFUMATURA.flatMap((c) => [(c & 0xff) << 8, c >> 8]));
 salva('tabelle.bin', tabelle);
 
 const programma = (nome: string) => (process.env.CC65_BIN ? join(process.env.CC65_BIN, nome) : nome);
-execFileSync(programma('ca65'), ['-o', 'prova.o', 'prova.s'], { cwd: cartella, stdio: 'inherit' });
-execFileSync(programma('ld65'), ['-C', 'c24.cfg', '-o', 'prova.bin', '-m', 'prova.map', 'prova.o'], { cwd: cartella, stdio: 'inherit' });
+const SORGENTI = ['kernal', 'pronto', 'prova'];
+for (const nome of SORGENTI) execFileSync(programma('ca65'), ['-o', `${nome}.o`, `${nome}.s`], { cwd: cartella, stdio: 'inherit' });
+execFileSync(programma('ld65'), ['-C', 'c24.cfg', '-o', 'c24.bin', '-m', 'c24.map', ...SORGENTI.map((n) => `${n}.o`)], { cwd: cartella, stdio: 'inherit' });
 
-const rom = readFileSync(join(cartella, 'prova.bin'));
+const rom = readFileSync(join(cartella, 'c24.bin'));
 if (rom.length !== 0x10000) throw new Error(`La ROM è di ${rom.length} byte invece di 65536`);
 
 // Nel modulo si scrivono solo le pagine usate, senza quelle piene di $FF.
@@ -86,4 +103,5 @@ for (const [inizio, dati] of BLOCCHI) {
   ROM.set(Uint8Array.from(atob(dati), (c) => c.charCodeAt(0)), inizio);
 }
 `);
-console.log(`ROM pronta: ${blocchi.reduce((s, b) => s + b.fine - b.inizio, 0)} byte usati su 65536`);
+const usati = (inizio: number, fine: number) => rom.subarray(inizio, fine).reduce((n, b) => n + (b === 0xff ? 0 : 1), 0);
+console.log(`ROM pronta. Byte diversi da $FF: Kernal ${usati(0xc000, 0x10000)}, dimostrazione ${usati(0x4400, 0xc000)}`);
