@@ -1,0 +1,9 @@
+{
+  "name": "c24",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Emulatore del C24, un computer immaginario del 1988 con chip video ispirato alla S-PPU",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" }
+}
