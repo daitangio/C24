@@ -162,24 +162,24 @@ export class Registratore {
   }
 
   // Sostituisce il tratto di nastro coperto dall'incisione, dal punto in cui è cominciata.
+  // Conta anche il silenzio: cancella gli impulsi che trova.
   private finisciIncisione(): void {
-    if (this.tasto !== 'REC' || (this.nuovi.length === 0 && this.daUltimo === 0)) return;
-    const { impulsi, nuovi, indice } = this;
-    const primaDi = (impulsi[indice] ?? 0) - (this.resto === Infinity ? 0 : this.resto);
-    let coperto = nuovi.reduce((s, d) => s + d, 0) + this.daUltimo - (this.resto === Infinity ? 0 : this.resto);
-    let dopo = indice + 1;
-    while (dopo < impulsi.length && coperto > 0) coperto -= impulsi[dopo++];
-    if (nuovi.length > 0) {
-      nuovi[0] += primaDi;
-      const testa = impulsi.slice(0, indice);
-      // Dopo l'ultimo impulso inciso resta un tratto muto fino a quello vecchio seguente.
-      const muto = this.daUltimo + Math.max(0, -coperto);
-      this.impulsi = [...testa, ...nuovi, ...(dopo < impulsi.length ? [muto, ...impulsi.slice(dopo)] : [])];
-      this.indice = testa.length + nuovi.length;
-    } else {
-      this.indice = Math.min(dopo, impulsi.length);
-    }
-    this.resto = this.impulsi[this.indice] === undefined ? Infinity : Math.max(1, -coperto);
+    if (this.tasto !== 'REC') return;
+    const { impulsi, nuovi, indice, resto } = this;
+    const somma = (durate: Impulsi) => durate.reduce((s, d) => s + d, 0);
+    const durata = somma(nuovi) + this.daUltimo;
+    if (durata === 0) return;
+    // Dall'ultimo fronte rimasto all'inizio dell'incisione.
+    const primaDi = resto === Infinity ? this.posizione - durata - somma(impulsi) : impulsi[indice] - resto;
+    // Il primo impulso vecchio la cui fine cade dopo l'incisione, e tra quanto cade.
+    let dopo = indice;
+    let manca = resto - durata;
+    while (manca <= 0) manca += impulsi[++dopo] ?? Infinity;
+    const durate = manca === Infinity ? [...nuovi] : [...nuovi, this.daUltimo + manca];
+    if (durate.length > 0) durate[0] += primaDi;
+    this.impulsi = [...impulsi.slice(0, indice), ...durate, ...impulsi.slice(dopo + 1)];
+    this.indice = indice + nuovi.length;
+    this.resto = manca;
     this.nuovi = [];
     this.daUltimo = 0;
   }

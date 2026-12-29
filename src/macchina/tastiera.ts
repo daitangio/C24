@@ -62,6 +62,7 @@ export const CODICI_TASTI = Uint8Array.from([1, 2, 3, 4].flatMap((k) => TASTI.ma
 export function codiceKernal(lettera: string): number {
   if (lettera === '\n') return 13;
   if (lettera === 'π') return 222;
+  if (lettera === '£') return 92; // il tasto del C64; il font mostra una barra rovesciata
   const c = lettera.charCodeAt(0);
   if (c >= 97 && c <= 122) return c - 32;
   if (c >= 65 && c <= 90) return c + 128;
@@ -78,8 +79,12 @@ export function daListato(testo: string): string {
   }).join('"')).join('\n');
 }
 
+// Lettere e segni non ASCII che il C24 ha. Gli altri cadrebbero sui codici dei semigrafici.
+const NON_ASCII = 'àèéìòùπ£';
+
 // Tasti da premere insieme per ottenere un carattere, o null se non c'è.
 export function combinazione(lettera: string): number[] | null {
+  if (lettera >= '\u00a0' && !NON_ASCII.includes(lettera)) return null;
   const i = CODICI_TASTI.indexOf(codiceKernal(lettera));
   if (i < 0) return null;
   const modificatore = MODIFICATORI[i >> 6];

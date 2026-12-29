@@ -110,3 +110,80 @@ test('la CIA conta alla frequenza giusta in NTSC e in PAL', () => {
     assert.ok(Math.abs(contati - (m.cicli - inizio) * 10 / divisore) < 5);
   }
 });
+
+test('gli indirizzi di I/O senza chip non rispondono e non toccano la RAM', () => {
+  const m = macchina([FERMA]);
+  m.ram.fill(0x55, 0xd000, 0xe000);
+  for (const indirizzo of [0xd00c, 0xd3ff, 0xd440, 0xdbff, 0xdc10, 0xdcff, 0xdd10, 0xdfff]) {
+    const prima = m.cicli;
+    m.scrivi(indirizzo, 0xaa);
+    // Resta sul bus il numero del banco, che qui è 0.
+    assert.equal(m.leggi(indirizzo), 0, indirizzo.toString(16));
+    assert.equal(m.cicli - prima, 2, 'un ciclo per accesso');
+  }
+  assert.ok(m.ram.subarray(0xd000, 0xe000).every((v) => v === 0x55));
+  assert.ok(m.ppu.reg.every((v) => v === 0), 'i registri del chip video non si ripetono');
+  m.scrivi(0x01d000, 7);
+  assert.equal(m.leggi(0x01d000), 7, 'negli altri banchi c\'è la RAM');
+});
+
+test('ogni chip riceve le scritture ai suoi indirizzi, con il suo costo', () => {
+  const m = macchina([FERMA]);
+  const costo = (indirizzo: number, valore: number) => { const prima = m.cicli; m.scrivi(indirizzo, valore); return m.cicli - prima; };
+  assert.equal(costo(0xd004, 0x12), 1);
+  assert.equal(m.ppu.reg[4], 0x12);
+  for (const indirizzo of [0xd400, 0xd420, 0xdc02, 0xdd03]) {
+    const cicli = costo(indirizzo, 0x34);
+    assert.ok(cicli >= 3 && cicli <= 6, `${indirizzo.toString(16)}: ${cicli}`);
+  }
+  assert.deepEqual(m.sid.map((s) => s.voci[0].frequenza), [0x34, 0x34]);
+  assert.deepEqual([m.cia1.leggi(2), m.cia1.leggi(3), m.cia2.leggi(2), m.cia2.leggi(3)], [0x34, 0, 0, 0x34]);
+  // I primi e gli ultimi indirizzi di ogni chip.
+  m.scrivi(0xd000, 0x10);
+  m.scrivi(0xd00a, 0x41);
+  m.scrivi(0xd00b, 0x2a);
+  assert.deepEqual([m.leggi(0xd000), m.ppu.palette[32]], [0x10, 0x2a00]);
+  m.scrivi(0xd00a, 0x41);
+  assert.equal(m.leggi(0xd00b), 0x2a);
+  assert.ok(costo(0xd43f, 0) >= 3);
+  m.scrivi(0xdc02, 0xff);
+  m.scrivi(0xdc00, 0x5a);
+  assert.equal(m.leggi(0xdc00), 0x5a, 'la porta A della CIA 1, non un SID');
+  m.scrivi(0xdd0f, 0x08);
+  assert.equal(m.leggi(0xdd0f), 0x08);
+});
+
+test('un quadro dice quanto tempo ha lavorato la CPU', () => {
+  const sempre = macchina([0x80, 0xfe]); // BRA su se stessa
+  assert.equal(sempre.eseguiQuadro(), 1);
+  const mai = macchina([0xcb]); // WAI senza interrupt
+  mai.eseguiQuadro();
+  assert.equal(mai.eseguiQuadro(), 0);
+});
+
+test('linee del nastro: motore e tasto con lo zero, lettura su FLAG della CIA 1', () => {
+  const m = macchina([FERMA]);
+  m.registratore.inserisci([1000, 1000]);
+  assert.equal(m.leggi(0xdd00) & 0x02, 0x02, 'nessun tasto premuto');
+  m.registratore.premi('PLAY');
+  assert.equal(m.leggi(0xdd00) & 0x02, 0);
+  assert.equal(m.registratore.gira, false, 'all\'accensione le linee sono alte e il motore è fermo');
+  m.scrivi(0xdd00, 0xff);
+  m.scrivi(0xdd02, 0x05); // scrittura e motore in uscita
+  assert.equal(m.registratore.gira, false);
+  m.scrivi(0xdd00, 0xfb);
+  assert.equal(m.registratore.gira, true);
+  m.leggi(0xdc0d);
+  for (let i = 0; i < 3500; i++) m.passaCiclo();
+  assert.equal(m.leggi(0xdc0d) & 0x10, 0x10);
+});
+
+test('cartuccia e ROM di dimensioni sbagliate si rifiutano', () => {
+  const m = macchina([FERMA]);
+  for (const dimensione of [0x8000, 0x18000, 0x800000]) {
+    assert.throws(() => m.inserisci(new Uint8Array(dimensione)), /cartuccia/, dimensione.toString(16));
+  }
+  for (const dimensione of [0x10000, 0x400000]) m.inserisci(new Uint8Array(dimensione).fill(9));
+  assert.equal(m.leggi(0x7fffff), 9);
+  assert.throws(() => new C24({ rom: new Uint8Array(0x8000) }), /64 KB/);
+});

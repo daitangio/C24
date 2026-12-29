@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { GATE, PERIODI, QUADRA, RING, RUMORE, SEGA, SID, SYNC, Sid, TEST, TRIANGOLO } from '../src/chip/sid.ts';
+import { creaFir, FASI, PRESE } from '../src/chip/ricampiona.ts';
 import { C24 } from '../src/macchina/c24.ts';
 import { posizione } from '../src/macchina/tastiera.ts';
 import { ROM } from '../src/rom/rom.ts';
@@ -77,6 +78,17 @@ test('rumore: solo insieme a un\'altra forma d\'onda perde bit, e TEST lo ripris
   assert.equal(dopo(SEGA).voci[0].rumore, solo);
   const misto = dopo(RUMORE | SEGA);
   assert.notEqual(misto.voci[0].rumore, solo);
+  // Un solo passo: si azzerano i bit d'uscita dove l'altra forma d'onda vale 0, gli altri no.
+  const passo = (controllo: number) => {
+    const s = nuovo();
+    s.scrivi(SID.CONTROLLO, controllo);
+    s.voci[0].rumore = 0x7fffff;
+    s.voci[0].fase = 0xa7ffff;
+    s.scrivi(SID.FREQ, 1);
+    s.avanza(1); // il bit 19 passa a 1 e la sega vale $A80
+    return s.voci[0].uscita() >> 4;
+  };
+  assert.deepEqual([passo(RUMORE), passo(RUMORE | SEGA)], [0xff, 0xa8]);
   misto.scrivi(SID.CONTROLLO, TEST);
   assert.equal(misto.voci[0].rumore, 0x7ffff8);
 });
@@ -273,6 +285,124 @@ test('audio: silenzio vero dopo una nota, e ripresa', () => {
   s.campionaA(0);
   s.avanza(100_000);
   assert.equal(s.pronti, 0);
+});
+
+test('registri a più byte: ogni parte cambia solo i suoi bit', () => {
+  const s = nuovo();
+  const [, voce] = s.voci;
+  const scrivi = (r: number, v: number) => s.scrivi(SID.VOCE + r, v);
+  scrivi(SID.FREQ, 0x34);
+  scrivi(SID.FREQ_ALTA, 0x12);
+  assert.equal(voce.frequenza, 0x1234);
+  scrivi(SID.FREQ, 0xcd);
+  scrivi(SID.FREQ_ALTA, 0xab);
+  assert.equal(voce.frequenza, 0xabcd);
+  scrivi(SID.IMPULSO_ALTO, 0xf5);
+  scrivi(SID.IMPULSO, 0x67);
+  assert.equal(voce.impulso, 0x567);
+  scrivi(SID.IMPULSO, 0x01);
+  scrivi(SID.IMPULSO_ALTO, 0x02);
+  assert.equal(voce.impulso, 0x201);
+  assert.deepEqual([s.voci[0].frequenza, s.voci[2].frequenza], [0, 0]);
+  // Il taglio ha 11 bit, i tre più bassi nel primo registro.
+  const codice = () => Math.round(((s.hertzTaglio - 30) / 11_970) * 2047);
+  s.scrivi(SID.TAGLIO, 0xfd);
+  assert.equal(codice(), 5);
+  s.scrivi(SID.TAGLIO_ALTO, 0x81);
+  assert.equal(codice(), 0x81 * 8 + 5);
+  s.scrivi(SID.TAGLIO, 0x02);
+  assert.equal(codice(), 0x81 * 8 + 2);
+  s.scrivi(SID.TAGLIO_ALTO, 0);
+  assert.equal(codice(), 2);
+});
+
+test('TEST ferma la voce a fase zero, senza far scattare il SYNC di un\'altra', () => {
+  const s = nuovo();
+  const [a, b] = s.voci;
+  s.scrivi(SID.FREQ_ALTA, 0x80);
+  s.scrivi(SID.VOCE + SID.FREQ, 1);
+  s.scrivi(SID.VOCE + SID.CONTROLLO, SEGA | SYNC);
+  s.avanza(100);
+  s.scrivi(SID.CONTROLLO, SEGA | TEST);
+  b.fase = 0x1000;
+  s.avanza(1000);
+  assert.deepEqual([a.fase, b.fase], [0, 0x1000 + 1000]);
+  s.scrivi(SID.CONTROLLO, SEGA);
+  s.avanza(1);
+  assert.equal(a.fase, 0x8000);
+});
+
+test('rumore insieme a un\'altra forma d\'onda: restano i bit a 1 in tutte e due', () => {
+  const s = nuovo();
+  const [voce] = s.voci;
+  const uscita = (controllo: number) => { s.scrivi(SID.CONTROLLO, controllo); return voce.uscita(); };
+  voce.fase = 0xabcdef;
+  const [rumore, sega] = [uscita(RUMORE), uscita(SEGA)];
+  assert.equal(uscita(RUMORE | SEGA), rumore & sega);
+  assert.ok((rumore & sega) !== rumore && (rumore & sega) !== sega);
+});
+
+test('la voce 3 si toglie dall\'uscita diretta, non dal filtro', () => {
+  const picco = (instrada: number, volume: number, voce: number) => {
+    const s = nuovo();
+    s.campionaA(AUDIO);
+    s.scrivi(SID.TAGLIO_ALTO, 0xff);
+    s.scrivi(SID.RISONANZA, instrada);
+    s.scrivi(SID.VOLUME, volume);
+    imposta(s, voce, { hertz: 500, controllo: TRIANGOLO | GATE });
+    return campiona(s, 0.1).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  };
+  const [ESCLUSA, BASSO] = [0x80, 0x10];
+  assert.ok(picco(0, 15, 2) > 0.2);
+  assert.equal(picco(0, 15 | ESCLUSA, 2), 0);
+  assert.ok(picco(4, 15 | ESCLUSA | BASSO, 2) > 0.2, 'passando dal filtro si sente');
+  assert.equal(picco(4, 15, 2), 0, 'nel filtro senza uscite scelte non si sente');
+  assert.ok(picco(3, 15, 2) > 0.2, 'il bit 2 riguarda solo la voce 3');
+  assert.equal(picco(2, 15, 1), 0);
+});
+
+test('l\'uscita resta tra -1 e 1 e non ha componente continua', () => {
+  const s = nuovo();
+  s.campionaA(AUDIO);
+  s.scrivi(SID.TAGLIO_ALTO, 0x20);
+  s.scrivi(SID.RISONANZA, 0xf7);
+  s.scrivi(SID.VOLUME, 0x7f);
+  for (const voce of [0, 1, 2]) imposta(s, voce, { hertz: 1500 + voce, controllo: QUADRA | GATE });
+  const forte = campiona(s, 1);
+  const estremi = [Math.min(...forte.slice(1000)), Math.max(...forte.slice(1000))];
+  assert.deepEqual(estremi, [-1, 1], 'con la risonanza al massimo il segnale si taglia');
+
+  // Un impulso stretto sta quasi sempre dallo stesso lato: senza il condensatore avrebbe una media alta.
+  const impulso = nuovo();
+  impulso.campionaA(AUDIO);
+  impulso.scrivi(SID.VOLUME, 15);
+  imposta(impulso, 0, { hertz: 480, controllo: QUADRA | GATE, impulso: 0x199 });
+  const x = campiona(impulso, 1).slice(-AUDIO / 2);
+  assert.ok(Math.max(...x.map(Math.abs)) > 0.2);
+  vicino(x.reduce((somma, v) => somma + v, 0) / x.length, 0, 0.002, 'media');
+});
+
+test('il filtro di ricampionamento passa le frequenze udibili e ferma le altre', () => {
+  const ingresso = CLOCK / 4;
+  const fir = creaFir(ingresso);
+  assert.equal(fir.length, PRESE * FASI);
+  for (const fase of [0, 17, FASI - 1]) {
+    const riga = fir.subarray(fase * PRESE, (fase + 1) * PRESE);
+    const guadagno = (hertz: number) => {
+      let re = 0;
+      let im = 0;
+      riga.forEach((x, k) => {
+        re += x * Math.cos((2 * Math.PI * hertz * k) / ingresso);
+        im += x * Math.sin((2 * Math.PI * hertz * k) / ingresso);
+      });
+      return 20 * Math.log10(Math.hypot(re, im));
+    };
+    vicino(guadagno(0), 0, 0.001, 'continua');
+    for (const hertz of [1000, 8000, 13_000]) vicino(guadagno(hertz), 0, 0.1, `${hertz} Hz`);
+    for (const hertz of [25_000, 40_000, 90_000]) assert.ok(guadagno(hertz) < -55, `${hertz} Hz: ${guadagno(hertz)}`);
+  }
+  // L'ultima fase è la prima spostata di un campione intero.
+  for (let k = 1; k < PRESE; k++) vicino(fir[(FASI - 1) * PRESE + k], fir[k - 1], 1e-6, `coefficiente ${k}`);
 });
 
 test('i due SID sul bus: $D400 a sinistra, $D420 a destra, muti all\'accensione', () => {

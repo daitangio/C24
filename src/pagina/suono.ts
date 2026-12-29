@@ -60,7 +60,7 @@ export function creaSuono(): Suono {
       if (!contesto || !n) return;
       const { sampleRate, currentTime, destination } = contesto;
       const adesso = Math.ceil(currentTime * sampleRate);
-      if (prossimo < adesso) prossimo = adesso + Math.round(CODA * sampleRate);
+      if (prossimo <= adesso) prossimo = adesso + Math.round(CODA * sampleRate);
       if (prossimo > adesso + CODA_MASSIMA * sampleRate) return;
       const pezzo = contesto.createBuffer(2, n, sampleRate);
       const [a, b] = [sinistro.campioni.subarray(0, n), destro.campioni.subarray(0, n)];

@@ -99,8 +99,12 @@ export class Voce {
   private stato = RILASCIO;
   private periodo = PERIODI[0];
 
-  // Ferma: l'inviluppo è a zero e ci resta.
-  get ferma(): boolean { return this.livello === 0 && this.stato !== ATTACCO; }
+  // Ferma: l'inviluppo è a zero e ci resta, quindi si possono saltare molti cicli insieme.
+  // Il rumore combinato no: ogni suo passo dipende dalla fase di quel momento.
+  get ferma(): boolean {
+    const { controllo } = this;
+    return this.livello === 0 && this.stato !== ATTACCO && !(controllo & RUMORE && controllo & 0x70);
+  }
 
   scrivi(registro: number, valore: number): void {
     switch (registro) {

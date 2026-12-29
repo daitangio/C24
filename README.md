@@ -78,7 +78,7 @@ Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamen
   - `esempio.s`: una cartuccia che aggiunge quattro parole al BASIC, da usare come modello
 - `esempi/`: programmi BASIC
 - `strumenti/`: costruzione della pagina e della ROM, nastro di esempi, server locale, BASIC nel terminale, prova completa della CPU
-- `test/`: i test
+- `test/`: i test. Quelli di `basic`, `kernal`, `nastro`, `c24` e `scene` usano il computer intero, gli altri un componente per volta
 - `dist/`: la pagina costruita, non inclusa nel repository
 
 Chi modifica il codice, persona o agente, trova le regole in [AGENTS.md](AGENTS.md).

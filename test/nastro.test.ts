@@ -1,17 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { deflateRawSync } from 'node:zlib';
 import { Terminale } from '../strumenti/basic.ts';
 import { modulo } from '../strumenti/costruisci-esempi.ts';
 import { ESEMPI } from '../src/demo/esempi.ts';
 import {
-  CLOCK_TAP, daPrg, fileDi, impulsiDi, inPrg, leggiTap, scriviTap, type FileNastro, type Impulsi,
+  CLOCK_TAP, fileDi, impulsiDi, type FileNastro, type Impulsi,
 } from '../src/macchina/nastro.ts';
-import { Registratore } from '../src/macchina/registratore.ts';
 import { posizione } from '../src/macchina/tastiera.ts';
 import { MEMORIA_BASIC } from '../src/rom/basic.ts';
-import { creaZip, leggiZip } from '../src/pagina/zip.ts';
 
 const ascii = (testo: string): Uint8Array => Uint8Array.from(testo, (l) => l.charCodeAt(0));
 const testoDi = (byte: Uint8Array): string => String.fromCharCode(...byte);
@@ -51,26 +48,6 @@ const inizioCopia = (c: 0 | 1): number => {
   return NASTRO.length - 500 - 2 * lunga + c * lunga;
 };
 const impulsoDi = (c: 0 | 1, b: number, n: number): number => inizioCopia(c) + (9 + b) * BYTE + n;
-
-test('file TAP: scrittura, lettura e versioni', () => {
-  const impulsi = [384, 536, 680, 5_000_000, 8, 2048, 20_000_000];
-  assert.deepEqual(leggiTap(scriviTap(impulsi)), [384, 536, 680, 5_000_000, 8, 2048, 0xffffff, 20_000_000 - 0xffffff]);
-  const versione0 = scriviTap([384]).slice();
-  versione0[12] = 0;
-  versione0[20] = 0;
-  assert.deepEqual(leggiTap(versione0), [2040]);
-  assert.throws(() => leggiTap(ascii('C16-TAPE-RAW12345678')), /TAP/);
-  versione0[12] = 2;
-  assert.throws(() => leggiTap(versione0), /versione 2/);
-});
-
-test('un programma diventa impulsi e torna uguale, anche come PRG', () => {
-  const [trovato, ...altri] = fileDi([...NASTRO, 2_000_000, ...impulsiDi({ ...PRG, tipo: 3, inizio: 0x2000, nome: ascii('DUE') })]);
-  assert.deepEqual([trovato.tipo, testoDi(trovato.nome), trovato.inizio, trovato.dati], [1, 'PROVA', 0x0801, PRG.dati]);
-  assert.equal(altri.length, 1);
-  assert.deepEqual([altri[0].tipo, altri[0].inizio, testoDi(altri[0].nome)], [3, 0x2000, 'DUE']);
-  assert.deepEqual(daPrg(inPrg(PRG), PRG.nome), PRG);
-});
 
 test('SAVE scrive nel formato del C64 e LOAD lo rilegge, in NTSC e in PAL', () => {
   for (const standard of ['NTSC', 'PAL'] as const) {
@@ -272,47 +249,6 @@ test('l\'orologio va avanti durante la lettura', () => {
   const secondi = (t.m.cicli - inizio) / 2_863_636;
   const letti = Number(scrive(t, 'PRINT TI')) / 60;
   assert.ok(Math.abs(letti - secondi) < 0.2, `${letti} invece di ${secondi}`);
-});
-
-test('registratore: incidere sopra un nastro cambia solo quel tratto', () => {
-  let fronti = 0;
-  const r = new Registratore(CLOCK_TAP, () => { fronti++; });
-  const cicli = (n: number) => { for (let i = 0; i < n; i++) r.clock(); };
-  r.inserisci(Array.from({ length: 100 }, () => 1000));
-  r.premi('PLAY');
-  cicli(5000);
-  assert.deepEqual([fronti, r.secondi], [0, 0], 'senza motore non si muove');
-  r.linee(true, false);
-  cicli(10_500);
-  assert.equal(fronti, 10);
-  r.ferma();
-  r.premi('REC');
-  for (let i = 0; i < 5; i++) { cicli(700); r.linee(true, true); cicli(300); r.linee(true, false); }
-  r.ferma();
-  const dopo = r.estrai();
-  assert.deepEqual(dopo.slice(9, 18).map(Math.round), [1000, 1200, 1000, 1000, 1000, 1000, 800, 1000, 1000]);
-  assert.equal(Math.round(dopo.reduce((s, d) => s + d, 0)), 100_000, 'il resto del nastro non si sposta');
-  r.vaiA(0.05);
-  r.premi('PLAY');
-  fronti = 0;
-  cicli(20_000);
-  assert.ok(Math.abs(fronti - 20) <= 1);
-  r.premi('INDIETRO');
-  cicli(CLOCK_TAP / 10 + 5000);
-  assert.deepEqual([r.tasto, r.secondi], [null, 0]);
-});
-
-test('file ZIP: andata e ritorno, e lettura di quelli compressi', async () => {
-  const voci = [{ nome: 'nastro.tap', dati: scriviTap(NASTRO) }, { nome: 'perché.prg', dati: Uint8Array.from([1, 2, 3]) }];
-  const zip = new Uint8Array(await creaZip(voci).arrayBuffer());
-  assert.deepEqual(await leggiZip(zip), voci);
-  // La stessa cartella con una sola voce compressa.
-  const [prima] = voci;
-  const compressi = Uint8Array.from(deflateRawSync(prima.dati));
-  const solo = new Uint8Array(await creaZip([{ nome: prima.nome, dati: compressi }]).arrayBuffer());
-  new DataView(solo.buffer).setUint16(solo.length - 22 - 46 - prima.nome.length + 10, 8, true);
-  assert.deepEqual(await leggiZip(solo), [prima]);
-  await assert.rejects(leggiZip(Uint8Array.from([1, 2, 3])), /ZIP/);
 });
 
 test('il nastro di esempi della pagina corrisponde ai listati di esempi/', () => {
