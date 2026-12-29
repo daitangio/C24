@@ -17,15 +17,15 @@ Tutti i dettagli sono in [docs/specifiche.md](docs/specifiche.md).
 
 ## Stato
 
-Le specifiche sono alla versione 0.14. L'emulatore cresce un passo alla volta:
+Le specifiche sono alla versione 0.15. L'emulatore cresce un passo alla volta:
 
 - [x] Chip video: testo, sprite e conteggio degli accessi in memoria
-- [ ] CPU 65C816 e mappa della memoria
+- [x] CPU 65C816, mappa della memoria e interrupt
 - [ ] Kernal minimo
 - [ ] BASIC 2.5
 - [ ] SID, nastro, joystick, cartuccia e PAL completo
 
-Le scene di prova sono in JavaScript e fanno la parte della CPU, che ancora manca.
+La ROM contiene per ora un programma di prova in linguaggio macchina.
 
 ## Provarlo
 
@@ -36,15 +36,36 @@ npm start   # poi apri http://localhost:8024
 npm test
 ```
 
+Per modificare la ROM serve anche l'assemblatore del progetto [cc65](https://cc65.github.io):
+
+```sh
+npm run rom   # assembla rom/prova.s e riscrive src/rom/rom.js
+```
+
+Per provare la CPU con tutti i 5 milioni di casi pubblici (circa 3 GB):
+
+```sh
+git clone https://github.com/SingleStepTests/65816 ../65816
+npm run prova-cpu -- ../65816/v1
+```
+
+Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamento `(dp,X)`, la pagina diretta non allineata e il puntatore a cavallo di due pagine.
+
 ## Struttura
 
 - `docs/specifiche.md`: le specifiche complete
+- `src/cpu/`: la CPU 65C816
 - `src/chip/`: il chip video, una linea per volta, e la scrittura dei suoi formati
-- `src/rom/`: il font, che finirà nella ROM
-- `src/demo/`: le scene di prova
+- `src/macchina/`: il computer, cioè bus, memoria e interrupt
+- `src/rom/`: il font e la ROM assemblata
+- `src/demo/`: le scene di prova del chip video
 - `src/pagina/` e `index.html`: la pagina
-- `test/`: test automatici
+- `rom/`: i sorgenti in assembly della ROM
+- `strumenti/` e `test/`: costruzione della ROM e test
 
-## Licenza
+## Licenza e codice di altri
 
-[MIT](LICENSE)
+Il progetto ha licenza [MIT](LICENSE). Usa anche, sempre con licenza MIT:
+
+- la CPU 65C816 di [nes-emu](https://github.com/lmajamaa/nes-emu), Copyright (c) 2019-2026 lmajamaa: [testo della licenza](src/cpu/LICENZA-nes-emu.txt)
+- un campione delle prove di [SingleStepTests/65816](https://github.com/SingleStepTests/65816), Copyright (c) Thomas Harte et al.: [testo della licenza](test/dati/LICENZA-SingleStepTests.txt)

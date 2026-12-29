@@ -1,14 +1,14 @@
 # PPU ridotta: base di conoscenza
 
-Versione 0.14, esportata dal documento di lavoro il 29 dicembre 2026.
+Versione 0.15, esportata dal documento di lavoro il 29 dicembre 2026.
 
 ## In breve
 
-La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.14: i conti tornano sulla carta, e il chip video gira in un emulatore. Il resto non è ancora simulato.
+La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.15: i conti tornano sulla carta, e chip video e CPU girano in un emulatore. Kernal, BASIC, SID e CIA mancano ancora.
 
-I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è aggiungere la CPU all’emulatore.
+I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è scrivere il Kernal minimo.
 
-## Specifiche attuali (v0.14)
+## Specifiche attuali (v0.15)
 
 Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti che usano gli stessi pixel del testo.
 
@@ -36,7 +36,7 @@ Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti ch
 
 ### Schema a blocchi
 
-*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.14)*
+*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.15)*
 
 Chip\
 CPU 65C816 · scrive grafica e registri\
@@ -186,6 +186,13 @@ Bastano 12 registri da 8 bit, perché la CPU scrive mappa, caratteri e sprite di
 - **Preparazione del quadro:** le ultime 4 linee di VBlank copiano la tabella sprite (2 linee), leggono la prima riga di testo e caricano gli sprite della prima linea. Un programma può quindi aggiornare la tabella per quasi tutto il VBlank.
 - **Oltre il limite:** il chip salta gli sprite che non ci stanno e continua a cercarne di più piccoli. Quelli fuori dallo schermo in orizzontale non contano.
 - **Accensione:** una tabella sprite piena di zeri mostra 128 sprite nell’angolo in alto a sinistra, quindi il Kernal deve nasconderli prima di accendere il video.
+
+Altri dettagli riguardano la CPU e la mappa della memoria:
+
+- **Interrupt:** arrivano all’inizio della linea, che comincia con l’HBlank. La CPU ha 54 cicli per cambiare i registri prima che la linea diventi visibile.
+- **ROM interna:** il chip da 64 KB si ripete in tutti i banchi `$80-$FF`, perché la decodifica guarda un solo bit.
+- **RAM sotto la ROM:** in `$00:E000-$FFFF` le scritture della CPU arrivano alla RAM, come nel C64, ma le letture danno la ROM. Il chip video vede la RAM.
+- **Banchi vuoti:** si legge il numero del banco, che la CPU ha appena messo sul bus dati. Senza cartuccia la firma `CART` quindi non può comparire.
 
 ## ROM, Kernal e BASIC
 
@@ -337,7 +344,7 @@ Una cartuccia può aggiungere fino a 128 parole al BASIC, come faceva il Super E
 
 Il computer ha una porta nastro identica a quella del C64, un’uscita RGB analogica, una composita monocromatica, due SID in stereo, la tastiera e due porte joystick. Esiste in versione NTSC e PAL; dove non è indicato, i valori sono NTSC.
 
-*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.14)*
+*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.15)*
 
 CPU 65C816 · 2,86 MHz\
 ROM interna · 64 KB: Kernal e BASIC\
@@ -670,7 +677,7 @@ L’emulatore è una pagina web in JavaScript, che si apre su telefono e compute
 | Passo | Risultato | Verifica |
 | --- | --- | --- |
 | 1. Chip video (fatto) | Testo 80×25 e 128 sprite in movimento, letti da una finestra da 64 KB | Accessi per linea (massimo 182), limite di 30 sprite 32×32, collisioni |
-| 2. CPU e mappa della memoria | 65C816, RAM, ROM, registri e interrupt | [Test pubblici](https://github.com/SingleStepTests/65816) istruzione per istruzione |
+| 2. CPU e mappa della memoria (fatto) | 65C816, RAM, ROM, registri e interrupt | [Test pubblici](https://github.com/SingleStepTests/65816) istruzione per istruzione |
 | 3. Kernal minimo | Avvio, schermo, tastiera e font nuovo | Programmi di prova in linguaggio macchina |
 | 4. BASIC 2.5 | V2 dal [codice Microsoft](https://github.com/microsoft/BASIC-M6502) con licenza MIT, poi le 10 parole nuove | Programmi V2 di prova |
 | 5. Resto della macchina | SID, nastro, joystick, cartuccia e PAL | Prove per singola periferica |
@@ -680,11 +687,15 @@ L’emulatore è una pagina web in JavaScript, che si apre su telefono e compute
 - **ROM:** Kernal e font si scrivono da zero, perché le ROM originali Commodore non sono libere.
 - **Limite:** l’emulatore non verifica i tempi elettrici, come il margine di 2,3 ns della DRAM.
 
-Il passo 1 conferma i conti sul numero di accessi: 30 sprite da 32×32 e 2 da 8×8 sulla stessa linea usano 182 accessi e non se ne perde nessuno. Il codice è su [GitHub](https://github.com/daitangio/C24), con 23 test automatici.
+Il passo 1 conferma i conti sul numero di accessi: 30 sprite da 32×32 e 2 da 8×8 sulla stessa linea usano 182 accessi e non se ne perde nessuno. Il codice è su [GitHub](https://github.com/daitangio/C24).
+
+Il passo 2 usa una CPU già scritta: il nucleo 65C816 di [nes-emu](https://github.com/lmajamaa/nes-emu), con licenza MIT. Su 5.080.400 prove pubbliche ne supera 5.080.136. Le altre 264 sono tutte lo stesso caso raro del modo emulazione, che il C24 usa solo all’accensione.
+
+Un programma di prova in ROM sposta 128 sprite e cambia un colore a ogni linea. Occupa l’81% del tempo della CPU in NTSC e il 68% in PAL, e scrive ogni colore entro 38 cicli dall’inizio della linea.
 
 ## Questioni aperte
 
-Nessuna di queste domande blocca il passo 2 dell’emulatore, cioè la CPU.
+Nessuna di queste domande blocca il passo 3 dell’emulatore, cioè il Kernal minimo.
 
 - [ ] Da quale Commodore deriva l’architettura? Proposta: il C256, successore del C128 mai prodotto, per il quale [Dave Haynie sperava di usare il 65816](https://dfarq.homeip.net/65c816-cpu-the-chip-in-the-apple-iigs-snes-and-more/).
 - [ ] Serve un’unità a dischi? Sulla CIA 2 restano 3 linee libere, ma il bus seriale del C64 [ne usa 5](https://www.commodore.ca/manuals/funet/cbm/schematics/computers/c64/manual-html/Page_13.html): ATN in uscita, CLK e DATA sia in uscita sia in ingresso.
@@ -715,6 +726,7 @@ Il periodo di progettazione, tra il 1986 e il 1988, è una stima. [NamuWiki](htt
 
 | Versione | Data | Contenuto |
 | --- | --- | --- |
+| 0.15 | 29 dicembre 2026 | Emulatore con CPU e mappa della memoria, primo programma in ROM. Proposti i dettagli su interrupt, ROM ripetuta e banchi vuoti |
 | 0.14 | 29 dicembre 2026 | Nome C24 e repository su GitHub. Emulatore del chip video; confermate le scelte su sprite, colore 0 e formato dei dati, proposti i bit dei registri |
 | 0.13 | 28 dicembre 2026 | BASIC 2.5 al posto del BASIC a interi: V2 del C64 con numeri reali, 10 parole nuove, estensioni su cartuccia. Emulatore come prima realizzazione |
 | 0.12 | 28 dicembre 2026 | ROM interna: un solo chip da 64 KB e 200 ns montato, gli 8 MB restano come spazio di indirizzi |

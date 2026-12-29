@@ -8,6 +8,8 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "start": "node strumenti/server.js",
+    "rom": "node strumenti/costruisci-rom.js",
+    "prova-cpu": "node strumenti/prova-cpu.js",
     "test": "node --test"
   }
 }

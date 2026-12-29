@@ -1,3 +1,7 @@
 node_modules/
 *.log
 .DS_Store
+rom/dati/
+rom/*.o
+rom/*.bin
+rom/*.map

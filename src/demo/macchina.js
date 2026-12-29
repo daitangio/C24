@@ -15,7 +15,6 @@ export class Macchina {
   constructor() {
     this.ram = new Uint8Array(1 << 20);
     this.ppu = new PPU(this.ram);
-    this.sprite = true;
     this.azzera();
   }
 
@@ -31,11 +30,7 @@ export class Macchina {
       ppu.scrivi(r, v);
       ppu.scrivi(r + 1, v >> 8);
     }
-    this.controllo();
-  }
-
-  controllo() {
-    this.ppu.scrivi(REG.CONTROLLO, CONTROLLO.VIDEO | (this.sprite ? CONTROLLO.SPRITE : 0));
+    ppu.scrivi(REG.CONTROLLO, CONTROLLO.VIDEO | CONTROLLO.SPRITE);
   }
 
   cella(colonna, riga, carattere, attributi) {

@@ -1,6 +1,7 @@
 // PPU ridotta: il chip video del C24, emulato una linea per volta.
 //
-// Prima di ogni linea la CPU può cambiare registri e memoria; poi eseguiLinea()
+// All'inizio di una linea il chip aggiorna lo stato e chiede gli interrupt. La
+// CPU ha poi 182 cicli per cambiare registri e memoria; infine eseguiLinea()
 // disegna la linea, legge in anticipo la riga di testo successiva e carica gli
 // sprite della linea seguente, contando ogni accesso alla RAM.
 
@@ -146,13 +147,6 @@ export class PPU {
     uso.refresh[y] = ACCESSI_REFRESH;
     uso.mappa[y] = uso.caratteri[y] = uso.sprite[y] = uso.tabella[y] = 0;
 
-    if (y === 0) this.vblank = false;
-    if (y === ALTEZZA) {
-      this.vblank = this.richiestaVBlank = true;
-      this.base = this.reg[REG.BANCO] << 16;
-    }
-    if (y === this.lineaInterrupt) this.richiestaLinea = true;
-
     if (acceso) {
       if (y < ALTEZZA) {
         this.disegnaLinea(y);
@@ -181,8 +175,20 @@ export class PPU {
       this.pixel.fill(NERO, y * LARGHEZZA, (y + 1) * LARGHEZZA);
     }
 
-    this.linea = (y + 1) % this.linee;
-    if (this.linea === 0) this.quadri++;
+    this.iniziaLinea((y + 1) % this.linee);
+  }
+
+  iniziaLinea(y) {
+    this.linea = y;
+    if (y === 0) {
+      this.vblank = false;
+      this.quadri++;
+    }
+    if (y === ALTEZZA) {
+      this.vblank = this.richiestaVBlank = true;
+      this.base = this.reg[REG.BANCO] << 16;
+    }
+    if (y === this.lineaInterrupt) this.richiestaLinea = true;
   }
 
   // Esegue un quadro intero, da linea 0. La funzione facoltativa fa la parte

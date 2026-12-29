@@ -174,12 +174,12 @@ test('interrupt di linea e di VBlank, con la linea a 9 bit', () => {
   ppu.scrivi(REG.LINEA, 260 & 0xff);
   ppu.scrivi(REG.CONTROLLO, CONTROLLO.VIDEO | CONTROLLO.INT_LINEA | CONTROLLO.LINEA_BIT8);
   while (!ppu.irq) ppu.eseguiLinea();
-  assert.equal(ppu.linea, 261);
+  assert.equal(ppu.linea, 260);
   assert.ok(ppu.leggi(REG.STATO) & STATO.LINEA_BIT8);
   assert.equal(ppu.irq, false);
   ppu.scrivi(REG.CONTROLLO, CONTROLLO.VIDEO | CONTROLLO.INT_VBLANK);
   while (!ppu.irq) ppu.eseguiLinea();
-  assert.equal(ppu.linea, 201);
+  assert.equal(ppu.linea, 200);
   assert.ok(ppu.leggi(REG.STATO) & STATO.VBLANK);
 });
 

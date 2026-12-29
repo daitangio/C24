@@ -4,18 +4,31 @@
 import { LARGHEZZA, ALTEZZA, ACCESSI_PER_LINEA, CICLI_PER_LINEA } from '../chip/parametri.js';
 import { Macchina } from '../demo/macchina.js';
 import { SCENE, eseguiScena } from '../demo/scene.js';
+import { C24 } from '../macchina/c24.js';
+import { ROM } from '../rom/rom.js';
 
 const id = (nome) => document.getElementById(nome);
 const CLOCK_PIXEL = { NTSC: 14_318_182, PAL: 14_187_580 };
 
+const PROGRAMMA = {
+  id: 'programma',
+  nome: 'Programma in ROM',
+  testo: 'La CPU 65C816 emulata esegue un programma in linguaggio macchina. A ogni linea un interrupt cambia il colore del cielo; a ogni quadro il programma sposta 128 sprite.',
+};
+
+// Le scene in JavaScript usano solo il chip video; il programma in ROM usa tutta
+// la macchina. In entrambi i casi la pagina guarda "ppu".
 const macchina = new Macchina();
-const { ppu } = macchina;
-let scena = SCENE[0];
+let computer = null;
+let ppu, quadro;
+let scena = PROGRAMMA;
 let tempo = 0;
+let lavoro = 0;
+let standard = 'NTSC';
+let spriteAccesi = true;
 let fermo = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const schermo = id('schermo').getContext('2d');
-const quadro = new ImageData(new Uint8ClampedArray(ppu.pixel.buffer), LARGHEZZA, ALTEZZA);
 
 // Barra degli accessi: un pixel per accesso e uno per linea. Accanto allo schermo
 // è verticale, sotto lo schermo (telefono) è girata.
@@ -58,20 +71,33 @@ function mostraNumeri() {
   id('carico').textContent = carico;
   id('contati').textContent = Math.max(...ppu.spriteLinea);
   id('saltati').textContent = Math.max(...ppu.saltatiLinea);
-  id('collisione').textContent = ppu.collisione ? 'sì' : 'no';
+  id('cpu').textContent = computer ? `${Math.round(lavoro * 100)}%` : 'no';
+  id('cpu-nota').textContent = computer ? 'del tempo' : 'scena in JavaScript';
 }
 
 function avanza() {
-  eseguiScena(macchina, scena, tempo++);
+  const controllo = ppu.reg[0];
+  if (controllo & 1) ppu.scrivi(0, spriteAccesi ? controllo | 2 : controllo & ~2);
+  if (computer) lavoro = computer.eseguiQuadro();
+  else eseguiScena(macchina, scena, tempo++);
 }
 
 function scegli(nuova) {
   scena = nuova;
   tempo = 0;
-  macchina.azzera();
-  scena.avvia(macchina);
-  avanza();
-  avanza();
+  if (scena === PROGRAMMA) {
+    computer = new C24({ rom: ROM, standard });
+    ppu = computer.ppu;
+  } else {
+    computer = null;
+    ppu = macchina.ppu;
+    ppu.standard = standard;
+    macchina.azzera();
+    scena.avvia(macchina);
+  }
+  quadro = new ImageData(new Uint8ClampedArray(ppu.pixel.buffer), LARGHEZZA, ALTEZZA);
+  // I primi quadri servono alla preparazione: l'avvio del programma ne prende 3.
+  for (let i = 0; i < 6; i++) avanza();
   id('testo').textContent = scena.testo;
   for (const b of id('scene').children) b.setAttribute('aria-pressed', b.dataset.id === scena.id);
   mostra();
@@ -83,7 +109,7 @@ function impostaPausa(valore) {
   id('pausa').textContent = fermo ? 'Riprendi' : 'Pausa';
 }
 
-for (const s of SCENE) {
+for (const s of [PROGRAMMA, ...SCENE]) {
   const b = document.createElement('button');
   b.type = 'button';
   b.dataset.id = s.id;
@@ -94,14 +120,14 @@ for (const s of SCENE) {
 id('pausa').onclick = () => impostaPausa(!fermo);
 id('avanti').onclick = () => { impostaPausa(true); avanza(); mostra(); mostraNumeri(); };
 id('sprite').onclick = (e) => {
-  macchina.sprite = !macchina.sprite;
-  macchina.controllo();
-  e.currentTarget.setAttribute('aria-pressed', macchina.sprite);
+  spriteAccesi = !spriteAccesi;
+  e.currentTarget.setAttribute('aria-pressed', spriteAccesi);
   if (fermo) { avanza(); mostra(); mostraNumeri(); }
 };
 id('pal').onclick = (e) => {
-  ppu.standard = ppu.standard === 'PAL' ? 'NTSC' : 'PAL';
-  e.currentTarget.setAttribute('aria-pressed', ppu.standard === 'PAL');
+  standard = standard === 'PAL' ? 'NTSC' : 'PAL';
+  ppu.standard = standard;
+  e.currentTarget.setAttribute('aria-pressed', standard === 'PAL');
 };
 
 let ultimo = 0;
@@ -122,6 +148,6 @@ function ciclo(adesso) {
 }
 
 preparaMetro();
-scegli(SCENE[0]);
+scegli(PROGRAMMA);
 impostaPausa(fermo);
 requestAnimationFrame(ciclo);

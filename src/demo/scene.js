@@ -41,7 +41,7 @@ const tinteGemme = (m) => GEMME.forEach((t, i) => paletteSprite(m, i, t));
 
 // Il cielo: una sfumatura lunga quanto lo schermo. Il colore 0 cambia a ogni linea.
 const CIELO = ['#24386e', '#3f5c98', '#7c86b4', '#c99aa8', '#f3b08c', '#fbd3a0'];
-const SFUMATURA = Array.from({ length: 200 }, (_, y) => {
+export const SFUMATURA = Array.from({ length: 200 }, (_, y) => {
   const t = Math.min(0.9999, y / 150) * (CIELO.length - 1);
   const i = Math.floor(t);
   const canale = (c, k) => parseInt(c.slice(1 + k * 2, 3 + k * 2), 16);
