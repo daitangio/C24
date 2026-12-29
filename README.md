@@ -29,17 +29,19 @@ La ROM contiene per ora un programma di prova in linguaggio macchina.
 
 ## Provarlo
 
-Serve Node.js 22 o più recente, senza altre dipendenze.
+L'emulatore è scritto in TypeScript. Serve Node.js 22.18 o più recente, che esegue i file `.ts` direttamente.
 
 ```sh
-npm start   # poi apri http://localhost:8024
-npm test
+npm install   # solo la prima volta: installa il compilatore TypeScript
+npm start     # costruisce la pagina, poi apri http://localhost:8024
+npm test      # controlla i tipi ed esegue i test
+npm run build # costruisce solo la pagina, nella cartella dist/
 ```
 
 Per modificare la ROM serve anche l'assemblatore del progetto [cc65](https://cc65.github.io):
 
 ```sh
-npm run rom   # assembla rom/prova.s e riscrive src/rom/rom.js
+npm run rom   # assembla rom/prova.s e riscrive src/rom/rom.ts
 ```
 
 Per provare la CPU con tutti i 5 milioni di casi pubblici (circa 3 GB):
@@ -59,9 +61,13 @@ Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamen
 - `src/macchina/`: il computer, cioè bus, memoria e interrupt
 - `src/rom/`: il font e la ROM assemblata
 - `src/demo/`: le scene di prova del chip video
-- `src/pagina/` e `index.html`: la pagina
+- `src/pagina/`: la pagina
 - `rom/`: i sorgenti in assembly della ROM
-- `strumenti/` e `test/`: costruzione della ROM e test
+- `strumenti/`: costruzione della pagina e della ROM, server locale, prova completa della CPU
+- `test/`: i test
+- `dist/`: la pagina costruita, non inclusa nel repository
+
+Chi modifica il codice, persona o agente, trova le regole in [AGENTS.md](AGENTS.md).
 
 ## Licenza e codice di altri
 

@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Macchina } from '../src/demo/macchina.js';
-import { SCENE, eseguiScena } from '../src/demo/scene.js';
+import { Macchina } from '../src/demo/macchina.ts';
+import { SCENE, scenaDi, eseguiScena } from '../src/demo/scene.ts';
 
-const esegui = (id, quadri) => {
+const esegui = (id: string, quadri: number) => {
   const m = new Macchina();
-  const scena = SCENE.find((s) => s.id === id);
-  scena.avvia(m);
+  const scena = scenaDi(id).avvia(m);
   for (let t = 0; t < quadri; t++) eseguiScena(m, scena, t);
   return m.ppu;
 };
@@ -31,8 +30,7 @@ test('la scena "Troppi sprite" supera il limite', () => {
 
 test('la scena "Mongolfiere" sta nei limiti', () => {
   const m = new Macchina();
-  const [scena] = SCENE;
-  scena.avvia(m);
+  const scena = scenaDi('mongolfiere').avvia(m);
   eseguiScena(m, scena, 0); // il primo quadro mostra ancora la tabella vuota
   for (let t = 0; t < 1500; t += 25) {
     eseguiScena(m, scena, t);

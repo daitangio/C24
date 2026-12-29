@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C24 } from '../src/macchina/c24.js';
-import { ROM } from '../src/rom/rom.js';
+import { C24, type Opzioni } from '../src/macchina/c24.ts';
+import { ROM } from '../src/rom/rom.ts';
 
 // ROM minima: programma all'indirizzo $00:E000, interrupt nativo a $00:F000.
-function macchina(programma, { interrupt = [0x40], ...altro } = {}) {
+function macchina(programma: number[], { interrupt = [0x40], ...altro }: Partial<Opzioni> & { interrupt?: number[] } = {}) {
   const rom = new Uint8Array(0x10000).fill(0xea);
   rom.set(programma, 0xe000);
   rom.set(interrupt, 0xf000);
@@ -13,7 +13,7 @@ function macchina(programma, { interrupt = [0x40], ...altro } = {}) {
   return new C24({ rom, ...altro });
 }
 const FERMA = 0xdb; // STP
-const esegui = (m) => { while (!m.cpu.stopped) m.passo(); };
+const esegui = (m: C24) => { while (!m.cpu.stopped) m.passo(); };
 
 test('la CPU parte dal vettore di reset, in modo emulazione', () => {
   const m = macchina([FERMA]);
@@ -53,9 +53,9 @@ test('una linea dura 182 cicli, un quadro 47.684', () => {
 });
 
 test('un accesso a SID e CIA costa da 3 a 6 cicli, uno al chip video ne costa 1', () => {
-  for (const standard of ['NTSC', 'PAL']) {
+  for (const standard of ['NTSC', 'PAL'] as const) {
     const m = macchina([FERMA], { standard });
-    const costi = new Set();
+    const costi = new Set<number>();
     for (let i = 0; i < 200; i++) {
       const prima = m.cicli;
       m.leggi(0xd400);
@@ -84,7 +84,7 @@ test('WAI aspetta l\'interrupt di linea del chip video', () => {
 });
 
 test('il programma in ROM: colori entro l\'HBlank, 128 sprite, tempo sufficiente', () => {
-  for (const standard of ['NTSC', 'PAL']) {
+  for (const standard of ['NTSC', 'PAL'] as const) {
     const m = new C24({ rom: ROM, standard });
     for (let i = 0; i < 5; i++) m.eseguiQuadro();
     // La CPU deve scrivere il colore prima che la linea diventi visibile: i

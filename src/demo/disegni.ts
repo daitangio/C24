@@ -1,11 +1,13 @@
 // Disegni originali delle scene. Un pixel è alto circa 2,3 volte la propria
 // larghezza, quindi una figura tonda larga 28 pixel è alta 12 linee.
 
-const limita = (v, min, max) => Math.max(min, Math.min(max, v));
+import type { Disegno } from '../chip/grafica.ts';
+
+const limita = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 // Mongolfiera 32×32. Colori: 1-3 spicchi scuri, medi e chiari; 4-5 spicchi
 // alternati; 6 cesta; 7 riflesso e funi.
-export function mongolfiera(x, y) {
+export function mongolfiera(x: number, y: number): number {
   const dx = x - 15.5;
   if (y >= 26 && y <= 30) {
     if (Math.abs(dx) > 4) return 0;
@@ -30,10 +32,10 @@ const UCCELLI = [
   ['........', '11....11', '.11..11.', '..1111..', '...11...'],
   ['........', '........', '..1111..', '111..111', '1......1'],
 ];
-export const uccello = (fase) => (x, y) => Number(UCCELLI[fase][y]?.[x] === '1');
+export const uccello = (fase: 0 | 1): Disegno => (x, y) => Number(UCCELLI[fase][y]?.[x] === '1');
 
 // Gemma 32×32 a facce, con la luce da in alto a sinistra.
-export function gemma(x, y) {
+export function gemma(x: number, y: number): number {
   const dx = Math.abs(x - 15.5) / 15.5;
   const corona = y < 9;
   const bordo = corona ? 0.62 + 0.38 * (y / 9) : 1 - (y - 9) / 22.5;
@@ -45,7 +47,7 @@ export function gemma(x, y) {
   return interna ? (lato ? 3 : 4) : lato ? 1 : 2;
 }
 
-export function perla(x, y) {
+export function perla(x: number, y: number): number {
   const d = ((x - 3.5) / 4) ** 2 + ((y - 3.5) / 4) ** 2;
   if (d > 1) return 0;
   return x < 3 && y < 3 ? 7 : d > 0.55 ? 2 : 4;

@@ -8,81 +8,92 @@
 import {
   LARGHEZZA, ALTEZZA, COLONNE, RIGHE, LINEE,
   ACCESSI_MAPPA, ACCESSI_CARATTERI, ACCESSI_REFRESH, ACCESSI_SPRITE,
-  BYTE_PER_ACCESSO, BYTE_TABELLA_SPRITE, SPRITE,
-} from './parametri.js';
+  BYTE_PER_ACCESSO, BYTE_TABELLA_SPRITE, SPRITE, type Lato, type Standard,
+} from './parametri.ts';
 
 export const REG = {
   CONTROLLO: 0x0, STATO: 0x1, LINEA: 0x2, BANCO: 0x3,
   MAPPA: 0x4, CARATTERI: 0x6, SPRITE: 0x8,
   PALETTE: 0xa, PALETTE_DATI: 0xb,
-};
+} as const;
 
 // Campi nell'ordine della tabella dei registri, a partire dal bit 0.
 export const CONTROLLO = {
   VIDEO: 1, SPRITE: 2, INT_VBLANK: 4, INT_LINEA: 8, LINEA_BIT8: 16,
-};
+} as const;
 export const STATO = {
   VBLANK: 1, TROPPI_SPRITE: 2, COLLISIONE: 4, PAL: 8, LINEA_BIT8: 16,
-};
+} as const;
 
 // Byte alto della cella di testo e bit alti della parola 0 di uno sprite.
-export const CELLA = { FLIP_X: 8, FLIP_Y: 16, PRIORITA: 32 };
-export const PAROLA0 = { GRANDE: 1 << 10, FLIP_X: 1 << 11, FLIP_Y: 1 << 12, PALETTE: 13 };
+export const CELLA = { FLIP_X: 8, FLIP_Y: 16, PRIORITA: 32 } as const;
+export const PAROLA0 = { GRANDE: 1 << 10, FLIP_X: 1 << 11, FLIP_Y: 1 << 12, PALETTE: 13 } as const;
 
 const NERO = 0xff000000;
 const BYTE_RIGA_MAPPA = COLONNE * 2;
 const BYTE_MAPPA_PER_LINEA = ACCESSI_MAPPA * BYTE_PER_ACCESSO;
 const PALETTE_SPRITE = 64;
 
+export type Uso = 'refresh' | 'mappa' | 'caratteri' | 'sprite' | 'tabella';
+
+const conta = () => new Uint8Array(LINEE.PAL);
+
 export class PPU {
-  constructor(ram, { standard = 'NTSC' } = {}) {
+  readonly reg = new Uint8Array(12);
+  readonly palette = new Uint16Array(128);
+  readonly rgba = new Uint32Array(128).fill(NERO);
+  readonly pixel = new Uint32Array(LARGHEZZA * ALTEZZA).fill(NERO);
+
+  linea = 0;
+  quadri = 0;
+  linee = LINEE.NTSC;
+  collisione = false;
+
+  // Uso della memoria nell'ultimo quadro, linea per linea. Gli sprite sono
+  // contati nella linea in cui il chip li carica.
+  readonly uso: Record<Uso, Uint8Array> = {
+    refresh: conta(), mappa: conta(), caratteri: conta(), sprite: conta(), tabella: conta(),
+  };
+  // Sprite caricati e saltati, indicizzati per linea visibile.
+  readonly spriteLinea = new Uint8Array(ALTEZZA);
+  readonly saltatiLinea = new Uint8Array(ALTEZZA);
+
+  private readonly ram: Uint8Array;
+  private readonly maschera: number;
+  private readonly tabella = new Uint8Array(BYTE_TABELLA_SPRITE);
+  private readonly righe = [new Uint8Array(BYTE_RIGA_MAPPA), new Uint8Array(BYTE_RIGA_MAPPA)];
+  private readonly bufferSprite = [new Uint8Array(LARGHEZZA), new Uint8Array(LARGHEZZA)];
+  private nomeStandard: Standard = 'NTSC';
+  private lineaInterrupt = 0;
+  private base = 0;
+  private vblank = false;
+  private troppiSprite = false;
+  private richiestaVBlank = false;
+  private richiestaLinea = false;
+
+  // La dimensione della RAM deve essere una potenza di 2.
+  constructor(ram: Uint8Array, { standard = 'NTSC' }: { standard?: Standard } = {}) {
     this.ram = ram;
     this.maschera = ram.length - 1;
-    this.reg = new Uint8Array(12);
-    this.palette = new Uint16Array(128);
-    this.rgba = new Uint32Array(128).fill(NERO);
-    this.tabella = new Uint8Array(BYTE_TABELLA_SPRITE);
-    this.righe = [new Uint8Array(BYTE_RIGA_MAPPA), new Uint8Array(BYTE_RIGA_MAPPA)];
-    this.bufferSprite = [new Uint8Array(LARGHEZZA), new Uint8Array(LARGHEZZA)];
-    this.pixel = new Uint32Array(LARGHEZZA * ALTEZZA).fill(NERO);
-    this.lineaInterrupt = 0;
-    this.base = 0;
-    this.linea = 0;
-    this.quadri = 0;
-    this.vblank = false;
-    this.troppiSprite = false;
-    this.collisione = false;
-    this.richiestaVBlank = false;
-    this.richiestaLinea = false;
-
-    // Uso della memoria nell'ultimo quadro, linea per linea. Gli sprite sono
-    // contati nella linea in cui il chip li carica.
-    const conta = () => new Uint8Array(LINEE.PAL);
-    this.uso = { refresh: conta(), mappa: conta(), caratteri: conta(), sprite: conta(), tabella: conta() };
-    // Sprite caricati e saltati, indicizzati per linea visibile.
-    this.spriteLinea = new Uint8Array(ALTEZZA);
-    this.saltatiLinea = new Uint8Array(ALTEZZA);
-
     this.standard = standard;
   }
 
-  set standard(nome) {
-    if (!(nome in LINEE)) throw new Error(`Standard video sconosciuto: ${nome}`);
+  set standard(nome: Standard) {
     this.nomeStandard = nome;
     this.linee = LINEE[nome];
     this.linea = 0;
     for (const uso of Object.values(this.uso)) uso.fill(0);
   }
 
-  get standard() { return this.nomeStandard; }
+  get standard(): Standard { return this.nomeStandard; }
 
-  get irq() {
+  get irq(): boolean {
     const c = this.reg[REG.CONTROLLO];
     return (this.richiestaVBlank && (c & CONTROLLO.INT_VBLANK) !== 0)
       || (this.richiestaLinea && (c & CONTROLLO.INT_LINEA) !== 0);
   }
 
-  leggi(registro) {
+  leggi(registro: number): number {
     switch (registro) {
       case REG.STATO: {
         const valore = (this.vblank ? STATO.VBLANK : 0)
@@ -105,7 +116,7 @@ export class PPU {
     }
   }
 
-  scrivi(registro, valore) {
+  scrivi(registro: number, valore: number): void {
     valore &= 0xff;
     switch (registro) {
       case REG.STATO: return;
@@ -131,16 +142,16 @@ export class PPU {
     }
   }
 
-  offset(registro) {
+  private offset(registro: number): number {
     return (this.reg[registro] | (this.reg[registro + 1] << 8)) & 0xfffc;
   }
 
   // Indirizzo in RAM di un byte della finestra da 64 KB.
-  indirizzo(offset) {
+  private indirizzo(offset: number): number {
     return (this.base | (offset & 0xffff)) & this.maschera;
   }
 
-  eseguiLinea() {
+  eseguiLinea(): void {
     const y = this.linea;
     const acceso = (this.reg[REG.CONTROLLO] & CONTROLLO.VIDEO) !== 0;
     const { uso } = this;
@@ -178,7 +189,7 @@ export class PPU {
     this.iniziaLinea((y + 1) % this.linee);
   }
 
-  iniziaLinea(y) {
+  private iniziaLinea(y: number): void {
     this.linea = y;
     if (y === 0) {
       this.vblank = false;
@@ -193,26 +204,26 @@ export class PPU {
 
   // Esegue un quadro intero, da linea 0. La funzione facoltativa fa la parte
   // della CPU: viene chiamata prima di ogni linea.
-  eseguiQuadro(primaDellaLinea) {
+  eseguiQuadro(primaDellaLinea?: (y: number) => void): void {
     do {
       primaDellaLinea?.(this.linea);
       this.eseguiLinea();
     } while (this.linea !== 0);
   }
 
-  leggiMappa(riga, da, byte) {
+  private leggiMappa(riga: number, da: number, byte: number): void {
     const buffer = this.righe[riga & 1];
     const inizio = this.offset(REG.MAPPA) + riga * BYTE_RIGA_MAPPA + da;
     for (let i = 0; i < byte; i++) buffer[da + i] = this.ram[this.indirizzo(inizio + i)];
   }
 
-  copiaTabella(da, byte) {
+  private copiaTabella(da: number, byte: number): void {
     const inizio = this.offset(REG.SPRITE) + da;
     for (let i = 0; i < byte; i++) this.tabella[da + i] = this.ram[this.indirizzo(inizio + i)];
   }
 
   // Carica nel buffer gli sprite della linea indicata e restituisce gli accessi.
-  caricaSprite(y) {
+  private caricaSprite(y: number): number {
     const buffer = this.bufferSprite[y & 1].fill(0);
     this.spriteLinea[y] = this.saltatiLinea[y] = 0;
     if (!(this.reg[REG.CONTROLLO] & CONTROLLO.SPRITE)) return 0;
@@ -222,7 +233,7 @@ export class PPU {
     let trovati = 0;
     for (let i = 0; i < BYTE_TABELLA_SPRITE; i += SPRITE.byteTabella) {
       const parola = tabella[i] | (tabella[i + 1] << 8);
-      const lato = parola & PAROLA0.GRANDE ? 32 : 8;
+      const lato: Lato = parola & PAROLA0.GRANDE ? 32 : 8;
       let riga = (y - tabella[i + 2]) & 0xff;
       if (riga >= lato) continue;
       const x = parola & 0x3ff;
@@ -264,7 +275,7 @@ export class PPU {
     return accessi;
   }
 
-  disegnaLinea(y) {
+  private disegnaLinea(y: number): void {
     const { ram, rgba, pixel } = this;
     const celle = this.righe[(y >> 3) & 1];
     const sprite = this.bufferSprite[y & 1];
@@ -295,8 +306,8 @@ export class PPU {
 }
 
 // Da 15 bit (0bbbbbgggggrrrrr, come nella S-PPU) a RGBA in ordine little endian.
-export function inRgba(colore) {
-  const otto = (v) => (v << 3) | (v >> 2);
+export function inRgba(colore: number): number {
+  const otto = (v: number) => (v << 3) | (v >> 2);
   const r = otto(colore & 31);
   const g = otto((colore >> 5) & 31);
   const b = otto((colore >> 10) & 31);

@@ -1,10 +1,13 @@
 // Scrittura in RAM dei formati del chip: pixel, celle, sprite e colori.
 
-import { COLONNE, SPRITE } from './parametri.js';
-import { PAROLA0, REG } from './ppu.js';
+import { COLONNE, SPRITE, type Lato } from './parametri.ts';
+import { PAROLA0, REG, type PPU } from './ppu.ts';
+
+// Colore di un pixel, da 0 a 7.
+export type Disegno = (x: number, y: number) => number;
 
 // Scrive 8 pixel in 3 byte, uno per ciascun bit del colore.
-function scriviOtto(ram, indirizzo, colore) {
+function scriviOtto(ram: Uint8Array, indirizzo: number, colore: (k: number) => number): void {
   let p0 = 0, p1 = 0, p2 = 0;
   for (let k = 0; k < 8; k++) {
     const c = colore(k);
@@ -17,8 +20,8 @@ function scriviOtto(ram, indirizzo, colore) {
   ram[indirizzo + 2] = p2;
 }
 
-// Scrive un carattere o uno sprite; colore(x, y) restituisce un valore da 0 a 7.
-export function scriviImmagine(ram, indirizzo, lato, colore) {
+// Scrive un carattere o uno sprite.
+export function scriviImmagine(ram: Uint8Array, indirizzo: number, lato: Lato, colore: Disegno): void {
   const byteRiga = SPRITE.accessi[lato] * 4;
   for (let y = 0; y < lato; y++) {
     for (let gruppo = 0; gruppo < lato / 8; gruppo++) {
@@ -27,13 +30,25 @@ export function scriviImmagine(ram, indirizzo, lato, colore) {
   }
 }
 
-export function scriviCella(ram, mappa, colonna, riga, carattere, attributi = 0) {
+export function scriviCella(ram: Uint8Array, mappa: number, colonna: number, riga: number, carattere: number, attributi = 0): void {
   const i = mappa + (riga * COLONNE + colonna) * 2;
   ram[i] = carattere;
   ram[i + 1] = attributi;
 }
 
-export function scriviSprite(ram, tabella, numero, { x, y, grande = false, flipX = false, flipY = false, palette = 0, immagine }) {
+export interface Sprite {
+  x: number;
+  y: number;
+  // Offset nella finestra, multiplo di 4.
+  immagine: number;
+  grande?: boolean;
+  flipX?: boolean;
+  flipY?: boolean;
+  palette?: number;
+}
+
+export function scriviSprite(ram: Uint8Array, tabella: number, numero: number, sprite: Sprite): void {
+  const { x, y, immagine, grande = false, flipX = false, flipY = false, palette = 0 } = sprite;
   const i = tabella + numero * SPRITE.byteTabella;
   const parola = (x & 0x3ff)
     | (grande ? PAROLA0.GRANDE : 0)
@@ -49,13 +64,13 @@ export function scriviSprite(ram, tabella, numero, { x, y, grande = false, flipX
 }
 
 // Da "#rrggbb" al colore a 15 bit.
-export function colore(esadecimale) {
+export function colore(esadecimale: string): number {
   const n = parseInt(esadecimale.slice(1), 16);
-  const cinque = (v) => Math.round((v & 255) * 31 / 255);
+  const cinque = (v: number) => Math.round((v & 255) * 31 / 255);
   return cinque(n >> 16) | (cinque(n >> 8) << 5) | (cinque(n) << 10);
 }
 
-export function scriviColori(ppu, primo, colori) {
+export function scriviColori(ppu: PPU, primo: number, colori: Iterable<number>): void {
   ppu.scrivi(REG.PALETTE, primo * 2);
   for (const c of colori) {
     ppu.scrivi(REG.PALETTE_DATI, c);

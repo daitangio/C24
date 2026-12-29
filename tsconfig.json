@@ -1,0 +1,25 @@
+{
+  // Controlla i tipi di tutto il progetto. Non scrive file: Node esegue i
+  // sorgenti .ts direttamente, togliendo i tipi.
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "noEmit": true,
+    "strict": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    // Solo sintassi che si può togliere: niente enum, namespace o proprietà
+    // dichiarate nel costruttore.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "strumenti", "test"]
+}

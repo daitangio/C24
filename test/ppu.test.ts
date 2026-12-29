@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PPU, REG, CONTROLLO, STATO, CELLA, inRgba } from '../src/chip/ppu.js';
-import { scriviImmagine, scriviCella, scriviSprite, scriviColori } from '../src/chip/grafica.js';
+import type { Standard } from '../src/chip/parametri.ts';
+import { PPU, REG, CONTROLLO, STATO, CELLA, inRgba } from '../src/chip/ppu.ts';
+import { scriviImmagine, scriviCella, scriviSprite, scriviColori, type Sprite } from '../src/chip/grafica.ts';
 
 const BANCO = 0x10000;
 const MAPPA = 0x0000, CARATTERI = 0x1000, TABELLA = 0x3000, GRANDE = 0x3400, PICCOLO = 0x3800;
@@ -9,7 +10,7 @@ const BIANCO = 0xffffffff;
 
 // Macchina di prova: ogni colore della palette ha un valore diverso, uguale al
 // proprio numero, così dal pixel si risale alla voce usata.
-function prepara(opzioni) {
+function prepara(opzioni?: { standard?: Standard }) {
   const ram = new Uint8Array(1 << 20);
   const ppu = new PPU(ram, opzioni);
   ppu.scrivi(REG.CONTROLLO, CONTROLLO.VIDEO | CONTROLLO.SPRITE);
@@ -22,22 +23,23 @@ function prepara(opzioni) {
   for (let i = 0; i < 128; i++) nascondi(ram, i);
   return { ram, ppu };
 }
-const nascondi = (ram, i) => scriviSprite(ram, BANCO + TABELLA, i, { x: 0, y: 210, immagine: PICCOLO });
-const grande = (ram, i, x, y, altro) => scriviSprite(ram, BANCO + TABELLA, i, { x, y, grande: true, immagine: GRANDE, ...altro });
-const piccolo = (ram, i, x, y, altro) => scriviSprite(ram, BANCO + TABELLA, i, { x, y, immagine: PICCOLO, ...altro });
+type Aspetto = Partial<Sprite>;
+const nascondi = (ram: Uint8Array, i: number) => scriviSprite(ram, BANCO + TABELLA, i, { x: 0, y: 210, immagine: PICCOLO });
+const grande = (ram: Uint8Array, i: number, x: number, y: number, altro?: Aspetto) => scriviSprite(ram, BANCO + TABELLA, i, { x, y, grande: true, immagine: GRANDE, ...altro });
+const piccolo = (ram: Uint8Array, i: number, x: number, y: number, altro?: Aspetto) => scriviSprite(ram, BANCO + TABELLA, i, { x, y, immagine: PICCOLO, ...altro });
 
 // Il primo quadro serve solo a leggere tabella e mappa nel VBlank: la tabella
 // interna è ancora vuota, quindi i flag che alza non contano.
-function quadro(ppu) {
+function quadro(ppu: PPU) {
   ppu.eseguiQuadro();
   ppu.leggi(REG.STATO);
   ppu.eseguiQuadro();
 }
-const voce = (ppu, x, y) => {
+const voce = (ppu: PPU, x: number, y: number) => {
   const p = ppu.pixel[y * 640 + x];
   return ppu.rgba.indexOf(p);
 };
-const totale = (ppu, y) => Object.values(ppu.uso).reduce((somma, u) => somma + u[y], 0);
+const totale = (ppu: PPU, y: number) => Object.values(ppu.uso).reduce((somma, u) => somma + u[y], 0);
 
 test('30 sprite grandi e 2 piccoli usano tutti i 182 accessi, senza perdite', () => {
   const { ram, ppu } = prepara();
@@ -74,7 +76,7 @@ test('al massimo 32 sprite per linea, anche se piccoli', () => {
 });
 
 test('nessuna linea supera i 182 accessi, qualunque sia la tabella', () => {
-  for (const standard of ['NTSC', 'PAL']) {
+  for (const standard of ['NTSC', 'PAL'] as const) {
     const { ram, ppu } = prepara({ standard });
     for (let i = 0; i < 768; i++) ram[BANCO + TABELLA + i] = (i * 73 + 41) & 0xff;
     quadro(ppu);
@@ -116,7 +118,7 @@ test('il testo con priorità copre gli sprite, il suo colore 0 no', () => {
 
 test('i flip di celle e sprite', () => {
   const { ram, ppu } = prepara();
-  const angolo = (x, y) => (x === 0 && y === 0 ? 7 : 0);
+  const angolo = (x: number, y: number) => (x === 0 && y === 0 ? 7 : 0);
   scriviImmagine(ram, BANCO + CARATTERI + 32, 8, angolo);
   scriviImmagine(ram, BANCO + GRANDE, 32, angolo);
   scriviCella(ram, BANCO + MAPPA, 10, 1, 1);

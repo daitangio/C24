@@ -672,7 +672,7 @@ I costi fissi di base sono 40 milioni: lancio e pubblicità 20, struttura 8, chi
 
 ## Emulatore
 
-L’emulatore è una pagina web in JavaScript, che si apre su telefono e computer senza installare nulla. Si parte dal chip video, la parte originale del progetto.
+L’emulatore è una pagina web scritta in TypeScript, che si apre su telefono e computer senza installare nulla. Si parte dal chip video, la parte originale del progetto.
 
 | Passo | Risultato | Verifica |
 | --- | --- | --- |

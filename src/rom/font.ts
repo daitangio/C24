@@ -5,7 +5,7 @@
 // verticali restano leggibili a 80 colonne. I glifi che non stanno in 5 colonne
 // sono scritti direttamente a 8 bit.
 
-const STRETTI = {
+const STRETTI: Record<string, string> = {
   '!': '0404040404000400', '"': '1212120000000000', '$': '040F140E051E0400',
   "'": '0C04080000000000', '(': '0204080808040200', ')': '0804020202040800',
   '*': '00040E1F0E040000', '+': '0004041F04040000', ',': '0000000000040408',
@@ -39,7 +39,7 @@ const STRETTI = {
   ì: '08000C0404040E00', ò: '08040E1111110E00', ù: '0804111111130D00',
 };
 
-const LARGHI = {
+const LARGHI: Record<string, string> = {
   '#': '6C6CFE6CFE6C6C00', '%': '00C6CC183066C600', '&': '70D8D870DECC7600',
   '@': '7CC6DED6DEC07C00', '~': '000076DC00000000',
   M: 'C6EEFED6C6C6C600', N: 'C6E6F6DECEC6C600', W: 'C6C6C6D6FEEEC600',
@@ -49,16 +49,16 @@ const LARGHI = {
 const ACCENTATE = 'àèéìòù';
 
 // Codice del carattere: ASCII da 32 a 126, poi le accentate italiane da 128.
-export function codice(lettera) {
+export function codice(lettera: string): number {
   const i = ACCENTATE.indexOf(lettera);
   if (i >= 0) return 128 + i;
   const c = lettera.charCodeAt(0);
   return c >= 32 && c <= 126 ? c : 63;
 }
 
-const byte = (testo, riga) => parseInt(testo.slice(riga * 2, riga * 2 + 2), 16);
+const byte = (testo: string, riga: number) => parseInt(testo.slice(riga * 2, riga * 2 + 2), 16);
 
-function allarga(cinque) {
+function allarga(cinque: number): number {
   let otto = 0;
   for (let c = 0; c < 5; c++) if (cinque & (16 >> c)) otto |= 0xc0 >> c;
   return otto;
@@ -75,7 +75,7 @@ for (const [lettera, righe] of Object.entries(LARGHI)) {
 
 // Copia il font in RAM da 1 a 3 bit per pixel. Ogni riga occupa 4 byte, uno per
 // ciascun bit del colore: per scrivere con il colore 1 basta riempire il primo.
-export function espandiFont(ram, indirizzo) {
+export function espandiFont(ram: Uint8Array, indirizzo: number): void {
   ram.fill(0, indirizzo, indirizzo + 8192);
   for (let i = 0; i < FONT.length; i++) ram[indirizzo + i * 4] = FONT[i];
 }

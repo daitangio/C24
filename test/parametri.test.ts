@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as P from '../src/chip/parametri.js';
+import * as P from '../src/chip/parametri.ts';
 
 test('ogni linea offre 182 accessi, 92 dei quali per gli sprite', () => {
   assert.equal(P.ACCESSI_PER_LINEA, 182);

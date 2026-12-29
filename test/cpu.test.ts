@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { prova } from '../strumenti/prova-cpu.js';
+import { prova, type Caso } from '../strumenti/prova-cpu.ts';
 
 // Campione da SingleStepTests/65816 (MIT, Copyright Thomas Harte et al.).
 const file = new URL('./dati/65816.json.gz', import.meta.url);
-const campione = JSON.parse(gunzipSync(readFileSync(file)));
+const campione: Record<string, Caso[]> = JSON.parse(gunzipSync(readFileSync(file)).toString());
 
 test('256 istruzioni nei due modi, con stato, memoria e cicli del bus', () => {
   const istruzioni = Object.entries(campione);
