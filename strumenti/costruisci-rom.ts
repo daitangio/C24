@@ -11,7 +11,10 @@ import { Macchina, FINESTRA, MAPPA, CARATTERI, IMMAGINI } from '../src/demo/macc
 import { scenaDi, SFUMATURA } from '../src/demo/scene.ts';
 import { FONT, GLIFI_ALTI, CODICI_GRAFICI, codice } from '../src/rom/font.ts';
 import { CODICI_TASTI } from '../src/macchina/tastiera.ts';
-import { VOCI, NOMI_VETTORI, FINESTRA as FINESTRA_KERNAL, indirizzoVoce, indirizzoVettore } from '../src/rom/kernal.ts';
+import {
+  VOCI, NOMI_VETTORI, FINESTRA as FINESTRA_KERNAL, TABELLA_ESTENSIONI, TASTO_STOP, indirizzoVoce, indirizzoVettore,
+} from '../src/rom/kernal.ts';
+import { VOCI_BASIC, MEMORIA_BASIC, indirizzoVoceBasic } from '../src/rom/basic.ts';
 
 const cartella = fileURLToPath(new URL('../rom/', import.meta.url));
 const dati = join(cartella, 'dati');
@@ -26,7 +29,14 @@ writeFileSync(join(dati, 'kernal.inc'), `; Generato da strumenti/costruisci-rom.
 ${VOCI.map((v) => `K_${v} = ${esa(indirizzoVoce(v))}`).join('\n')}
 N_VOCI = ${VOCI.length}
 ${NOMI_VETTORI.map((v) => `V_${v} = ${esa(indirizzoVettore(v))}`).join('\n')}
+ESTTAB = ${esa(TABELLA_ESTENSIONI)}
+K_STKEY = ${esa(TASTO_STOP)}
 ${Object.entries({ W_BANCO: BANCO, W_MAPPA, W_CARATT, W_SPRITE, W_IMMAGINI }).map(([n, v]) => `${n} = ${esa(v)}`).join('\n')}
+`);
+writeFileSync(join(dati, 'basic.inc'), `; Generato da strumenti/costruisci-rom.ts a partire da src/rom/basic.ts.
+${VOCI_BASIC.map((v) => `B_${v} = ${esa(indirizzoVoceBasic(v))}`).join('\n')}
+N_VOCI_BASIC = ${VOCI_BASIC.length}
+${Object.entries(MEMORIA_BASIC).map(([n, v]) => `M_${n} = ${esa(v)}`).join('\n')}
 `);
 salva('font.bin', FONT);
 salva('glifi.bin', GLIFI_ALTI);
@@ -77,9 +87,13 @@ metti(0xf800, SFUMATURA.flatMap((c) => [(c & 0xff) << 8, c >> 8]));
 salva('tabelle.bin', tabelle);
 
 const programma = (nome: string) => (process.env.CC65_BIN ? join(process.env.CC65_BIN, nome) : nome);
-const SORGENTI = ['kernal', 'pronto', 'prova'];
+const SORGENTI = ['kernal', 'basic', 'prova'];
 for (const nome of SORGENTI) execFileSync(programma('ca65'), ['-o', `${nome}.o`, `${nome}.s`], { cwd: cartella, stdio: 'inherit' });
 execFileSync(programma('ld65'), ['-C', 'c24.cfg', '-o', 'c24.bin', '-m', 'c24.map', ...SORGENTI.map((n) => `${n}.o`)], { cwd: cartella, stdio: 'inherit' });
+
+// Cartuccia d'esempio, usata anche dai test.
+execFileSync(programma('ca65'), ['-o', 'esempio.o', 'esempio.s'], { cwd: cartella, stdio: 'inherit' });
+execFileSync(programma('ld65'), ['-C', 'cartuccia.cfg', '-o', '../test/dati/esempio.bin', 'esempio.o'], { cwd: cartella, stdio: 'inherit' });
 
 const rom = readFileSync(join(cartella, 'c24.bin'));
 if (rom.length !== 0x10000) throw new Error(`La ROM è di ${rom.length} byte invece di 65536`);
@@ -104,4 +118,4 @@ for (const [inizio, dati] of BLOCCHI) {
 }
 `);
 const usati = (inizio: number, fine: number) => rom.subarray(inizio, fine).reduce((n, b) => n + (b === 0xff ? 0 : 1), 0);
-console.log(`ROM pronta. Byte diversi da $FF: Kernal ${usati(0xc000, 0x10000)}, dimostrazione ${usati(0x4400, 0xc000)}`);
+console.log(`ROM pronta. Byte diversi da $FF: BASIC ${usati(0, 0x4000)}, Kernal ${usati(0xc000, 0x10000)}, dimostrazione ${usati(0x4400, 0xc000)}`);

@@ -6,7 +6,7 @@ import { Macchina } from '../demo/macchina.ts';
 import type { PPU, Uso } from '../chip/ppu.ts';
 import { SCENE, eseguiScena, type Animazione, type Scena } from '../demo/scene.ts';
 import { C24 } from '../macchina/c24.ts';
-import { combinazione, posizione } from '../macchina/tastiera.ts';
+import { combinazione, daListato, posizione } from '../macchina/tastiera.ts';
 import { ROM } from '../rom/rom.ts';
 
 function id<T extends HTMLElement = HTMLElement>(nome: string): T {
@@ -29,16 +29,30 @@ interface Accensione { id: string; nome: string; testo: string; comando: string 
 const COMPUTER: Accensione = {
   id: 'computer',
   nome: 'Computer',
-  testo: 'Il C24 appena acceso, con il suo Kernal. Tocca lo schermo e scrivi: puoi muoverti e correggere ovunque. Il BASIC arriva con il prossimo passo, per ora c\'è solo il comando DEMO.',
+  testo: 'Il C24 appena acceso, con il BASIC 2.5. Tocca lo schermo e scrivi, per esempio PRINT HEX$(53280), oppure incolla un programma.',
   comando: '',
+};
+const BASIC: Accensione = {
+  id: 'basic',
+  nome: 'Programma BASIC',
+  testo: 'La pagina scrive un programma, più in fretta del normale, e lo avvia. RUN/STOP lo ferma; poi LIST lo mostra e puoi cambiarlo.',
+  comando: `10 REM UN'ONDA COLORATA
+20 C$=CHR$(28)+CHR$(158)+CHR$(30)+CHR$(159)+CHR$(31)+CHR$(156)
+30 PRINT CHR$(147);
+40 DO
+50 A=A+.25:C=C+1:IF C>LEN(C$) THEN C=1
+60 PRINT TAB(35+30*SIN(A));MID$(C$,C,1);CHR$(18);"   ";CHR$(146);"C24";CHR$(18);"   "
+70 LOOP
+RUN
+`,
 };
 const DEMO: Accensione = {
   id: 'demo',
   nome: 'Linguaggio macchina',
-  testo: 'Un programma in ROM. A ogni linea un interrupt cambia il colore del cielo; a ogni quadro il programma sposta 128 sprite. RUN/STOP torna al Kernal.',
-  comando: 'demo\n',
+  testo: 'Un programma in ROM, avviato con SYS $804400. A ogni linea un interrupt cambia il colore del cielo; a ogni quadro il programma sposta 128 sprite. RUN/STOP torna al BASIC.',
+  comando: 'SYS $804400\n',
 };
-const ACCENSIONI = [COMPUTER, DEMO];
+const ACCENSIONI = [COMPUTER, BASIC, DEMO];
 
 // Le scene in TypeScript usano solo il chip video, le altre tutta la macchina. In
 // entrambi i casi la pagina guarda "ppu".
@@ -134,10 +148,11 @@ function scegli(scena: Accensione | Scena): void {
   // Il computer deve girare per rispondere alla tastiera, le scene no.
   impostaPausa(pocoMovimento.matches && scena !== COMPUTER);
   // I primi quadri servono all'avvio: prima il Kernal non legge la tastiera. Se
-  // la scena parte ferma si aspetta anche che il comando sia eseguito.
+  // la scena parte ferma si aspetta anche che il comando sia battuto ed eseguito.
   for (let i = 0; i < 6; i++) avanza();
-  if (!('avvia' in scena)) {
-    computer?.tastiera.batti(scena.comando);
+  if (computer && !('avvia' in scena)) {
+    computer.tastiera.batti(daListato(scena.comando));
+    while (fermo && computer.tastiera.occupata) avanza();
     for (let i = 0; fermo && i < 60; i++) avanza();
   }
   mostra();
@@ -208,7 +223,7 @@ tasti.addEventListener('keyup', (e) => computer?.tastiera.lascia(e.code || e.key
 tasti.addEventListener('blur', () => computer?.tastiera.lasciaTutti());
 tasti.addEventListener('paste', (e) => {
   e.preventDefault();
-  scrivi(e.clipboardData?.getData('text') ?? '');
+  scrivi(daListato((e.clipboardData?.getData('text') ?? '').replaceAll('\r\n', '\n')));
 });
 
 // Gli spazi iniziali fanno sentire anche la cancellazione su un'area vuota.
@@ -314,6 +329,9 @@ function ciclo(adesso: number): void {
   let nuovi = 0;
   while (resto >= durata - 1) { avanza(); resto -= durata; nuovi++; }
   if (!nuovi) return;
+  // Un testo lungo da battere non deve far aspettare: finché ce n'è, il computer corre.
+  const inizio = performance.now();
+  while (computer && computer.tastiera.arretrate > 8 && performance.now() - inizio < 10) avanza();
   mostra();
   if (++disegnati % 12 === 0) mostraNumeri();
 }

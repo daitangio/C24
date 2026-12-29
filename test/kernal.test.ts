@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C24, type Opzioni } from '../src/macchina/c24.ts';
-import { combinazione, codiceKernal, posizione, CODICI_TASTI } from '../src/macchina/tastiera.ts';
+import { combinazione, codiceKernal, daListato, posizione, CODICI_TASTI } from '../src/macchina/tastiera.ts';
 import { ROM } from '../src/rom/rom.ts';
 import { FONT, GLIFI_ALTI, espandiFont } from '../src/rom/font.ts';
+import { MEMORIA_BASIC } from '../src/rom/basic.ts';
 import { indirizzoVoce, indirizzoVettore, FINESTRA, JUMP_TABLE, VOCI, type Voce } from '../src/rom/kernal.ts';
 
 const MAPPA = FINESTRA.BANCO * 0x10000 + FINESTRA.MAPPA;
+const { PROGRAMMA, VARIABILI } = MEMORIA_BASIC;
 const FERMATA = 0x020001; // qui tornano le routine chiamate dai test: STP
 const RIPOSO = 0x020010;  // CLI, WAI, BRA: programma che lascia lavorare il Kernal
 
@@ -131,9 +133,10 @@ const [SU, GIU, SINISTRA, DESTRA, CASA, DEL, INST] = [145, 17, 157, 29, 19, 20, 
 test('accensione con la RAM sporca: titolo, READY. e cursore', () => {
   for (const standard of ['NTSC', 'PAL'] as const) {
     const p = new Prova({ standard }).accendi();
-    assert.match(p.riga(1), /C24 +1024K RAM +64K ROM/);
+    assert.match(p.riga(1), /C24 BASIC 2\.5 +1024K RAM/);
     assert.equal(p.riga(5), 'READY.');
     for (const r of [0, 2, 4, 7, 15, 24]) assert.equal(p.riga(r), '', `riga ${r}`);
+    assert.equal(p.riga(3), '63471 BYTES FOR PROGRAM,62463 FOR VARIABLES');
     const viste = new Set(Array.from({ length: 50 }, () => { p.quadri(1); return p.riga(6); }));
     assert.deepEqual([...viste].sort(), ['', '< >'], 'il cursore lampeggia');
   }
@@ -151,7 +154,7 @@ test('il primo quadro acceso è già giusto: niente sprite, righe di testo compl
   assert.ok(m.ppu.pixel.subarray(0, 8 * 640).every((c) => c === sfondo), 'la prima riga è vuota');
 });
 
-test('all\'accensione il Kernal scrive solo nella sua memoria', () => {
+test('all\'accensione Kernal e BASIC scrivono solo nella loro memoria', () => {
   const p = new Prova();
   const prima = p.m.ram.slice();
   p.accendi();
@@ -160,7 +163,9 @@ test('all\'accensione il Kernal scrive solo nella sua memoria', () => {
     if (v === prima[i]) return;
     const suo = (i >= 0x0200 && i < 0x0400) || (i >= 0x1f00 && i < 0x2000)
       || (i >= MAPPA && i < MAPPA + 4000)
-      || (i >= 0x11000 && i < 0x13300);
+      || (i >= 0x11000 && i < 0x13300)
+      || i < 0x80 || (i >= PROGRAMMA - 1 && i < PROGRAMMA + 3)
+      || (i >= 0x30100 && i < 0x30350) || (i >= 0x30700 && i < VARIABILI);
     if (!suo) fuori.add((i >> 8).toString(16));
   });
   assert.deepEqual([...fuori], []);
@@ -456,11 +461,18 @@ test('i vettori in RAM sostituiscono una routine', () => {
   assert.equal(p.riga(0), 'K');
 });
 
+test('un listato incollato arriva al BASIC come è scritto, in maiuscolo o in minuscolo', () => {
+  const p = new Prova().accendi().batti(daListato('new\n10 print "Ciao";$ff\n20 PRINT "a"\nlist\nrun\n'));
+  p.quadri(10);
+  const righe = Array.from({ length: 25 }, (_, r) => p.riga(r)).filter((r) => r && r !== '< >');
+  assert.deepEqual(righe.slice(-7), ['10 PRINT "Ciao";$FF', '20 PRINT "a"', 'READY.', 'RUN', 'Ciao 255', 'a', 'READY.']);
+});
+
 test('RUN/STOP con RESTORE riparte, RESTORE da solo no', () => {
-  const p = new Prova().accendi().batti('abc');
+  const p = new Prova().accendi().batti('10 ?"ok"\nabc');
   p.m.restore();
   p.quadri(3);
-  assert.equal(p.riga(6).slice(0, 3), 'ABC');
+  assert.equal(p.riga(7).slice(0, 3), 'ABC');
   p.m.tastiera.premi('s', [posizione('STOP')]);
   p.quadri(1);
   p.m.restore();
@@ -468,7 +480,7 @@ test('RUN/STOP con RESTORE riparte, RESTORE da solo no', () => {
   p.m.tastiera.lascia('s');
   p.quadri(5);
   assert.equal(p.riga(1), 'READY.');
-  assert.equal(p.batti('zz\n').riga(3), '?SYNTAX ERROR');
+  assert.equal(p.batti('run\n').riga(3), 'OK', 'il programma è ancora in memoria');
 });
 
 test('BRK torna al READY.', () => {
@@ -492,9 +504,9 @@ test('una cartuccia parte a schermo spento e, se torna, si avvia il BASIC', () =
   assert.equal(new Prova({ cartuccia }).accendi().m.ram[0x020010] === 0, false, 'senza firma non parte');
 });
 
-test('DEMO: colori entro l\'HBlank, 128 sprite, tempo sufficiente, uscita con RUN/STOP', () => {
+test('dimostrazione: colori entro l\'HBlank, 128 sprite, tempo sufficiente, uscita con RUN/STOP', () => {
   for (const standard of ['NTSC', 'PAL'] as const) {
-    const p = new Prova({ standard }).accendi().batti('demo\n').quadri(10);
+    const p = new Prova({ standard }).accendi().batti('sys$804400\n').quadri(10);
     const { m } = p;
     // La CPU deve scrivere il colore prima che la linea diventi visibile: i
     // primi 54 cicli sono di HBlank.
@@ -514,9 +526,8 @@ test('DEMO: colori entro l\'HBlank, 128 sprite, tempo sufficiente, uscita con RU
     p.quadri(4);
     m.tastiera.lascia('s');
     p.quadri(10);
-    assert.match(p.riga(1), /C24/);
-    assert.equal(p.riga(5), 'READY.');
-    assert.equal(p.batti('1\n').riga(7), '?SYNTAX ERROR');
+    assert.equal(p.riga(1), 'READY.');
+    assert.equal(p.batti('?1\n').riga(3), ' 1');
   }
 });
 

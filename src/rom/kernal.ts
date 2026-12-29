@@ -14,10 +14,19 @@ export type Voce = typeof VOCI[number];
 export const indirizzoVoce = (voce: Voce): number => JUMP_TABLE + VOCI.indexOf(voce) * 4;
 
 // Vettori in RAM da 3 byte. I primi tre servono gli interrupt, gli altri
-// permettono di sostituire una routine.
+// permettono di sostituire una routine del Kernal o, da ERROR in poi, del BASIC.
 export const VETTORI = 0x0300;
-export const NOMI_VETTORI = ['IRQ', 'NMI', 'BRK', 'CHROUT', 'CHRIN', 'GETIN', 'STOP'] as const;
+export const NOMI_VETTORI = [
+  'IRQ', 'NMI', 'BRK', 'CHROUT', 'CHRIN', 'GETIN', 'STOP',
+  'ERROR', 'MAIN', 'CRUNCH', 'LIST', 'GONE', 'EVAL', 'USR',
+] as const;
 export const indirizzoVettore = (nome: typeof NOMI_VETTORI[number]): number => VETTORI + NOMI_VETTORI.indexOf(nome) * 3;
+
+// Tabella delle parole aggiunte da una cartuccia (3 byte, zero se non c'è).
+export const TABELLA_ESTENSIONI = VETTORI + NOMI_VETTORI.length * 3;
+
+// Un byte che chiunque può leggere: il bit 7 vale 1 mentre RUN/STOP è premuto.
+export const TASTO_STOP = 0x0200;
 
 // Finestra video nel banco $01.
 export const FINESTRA = { BANCO: 0x01, MAPPA: 0x0000, CARATTERI: 0x1000, SPRITE: 0x3000, IMMAGINI: 0x3400 } as const;

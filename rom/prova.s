@@ -1,6 +1,7 @@
 ; Dimostrazione in linguaggio macchina: le mongolfiere.
 ;
-; Si chiama con JSL e termina con RUN/STOP. Usa la finestra video del Kernal:
+; Si avvia dal BASIC con SYS $804400 e termina con RUN/STOP. Usa la finestra video del
+; Kernal:
 ;   - a ogni linea un interrupt cambia il colore del cielo;
 ;   - a ogni quadro il programma principale sposta 128 sprite.
 ;
@@ -11,7 +12,6 @@
         .p816
         .smart  off
         .include "dati/kernal.inc"
-        .export demo
 
 ; Registri del chip video, come distanza da $D000
 CONTROLLO  = $00
@@ -54,6 +54,8 @@ STATO_RIGA = W_MAPPA + 24 * 160
         .import font
 
         .segment "DEMO"
+        .assert * = $804400, lderror, "l'indirizzo per SYS è cambiato"
+        jmp     demo
 d_mappa:    .incbin "dati/mappa.bin"
 d_mappa_f:
 d_tess_a:   .incbin "dati/tessere-a.bin"    ; caratteri da 0 a 31
@@ -194,6 +196,12 @@ nuovo:
         rep     #$20
         .a16
         bmi     principale
+:       sep     #$20                    ; aspetta che il tasto si alzi, altrimenti il
+        .a8                             ; BASIC lo prende per un'interruzione
+        lda     f:CIA1_PRB
+        rep     #$20
+        .a16
+        bpl     :-
         sei                             ; rimette tutto com'era
         pld
         plb

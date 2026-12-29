@@ -68,6 +68,16 @@ export function codiceKernal(lettera: string): number {
   return c;
 }
 
+// Prepara un listato da battere. I programmi scritti su un altro computer hanno le parole
+// maiuscole o minuscole, ma il BASIC vuole il tasto senza SHIFT. Tra virgolette ogni
+// lettera deve invece comparire com'è scritta.
+export function daListato(testo: string): string {
+  return testo.split('\n').map((riga) => riga.split('"').map((parte, i) => {
+    if (i % 2 === 0) return parte.toLowerCase();
+    return [...parte].map((l) => (l === l.toLowerCase() ? l.toUpperCase() : l.toLowerCase())).join('');
+  }).join('"')).join('\n');
+}
+
 // Tasti da premere insieme per ottenere un carattere, o null se non c'è.
 export function combinazione(lettera: string): number[] | null {
   const i = CODICI_TASTI.indexOf(codiceKernal(lettera));
@@ -80,6 +90,9 @@ export function combinazione(lettera: string): number[] | null {
 // abbastanza da essere vista anche a 50 quadri al secondo, e così la pausa prima
 // di premere di nuovo lo stesso tasto.
 const QUADRI = 2;
+// Il BASIC guarda RUN/STOP tra un'istruzione e l'altra, e alcune durano di più.
+const QUADRI_STOP = 10;
+const STOP = posizione('STOP');
 
 interface Battuta { nome: string | null; tasti: readonly number[]; quadri: number; lasciata: boolean }
 
@@ -122,6 +135,9 @@ export class Tastiera {
     }
   }
 
+  // Battute che aspettano il loro turno.
+  get arretrate(): number { return this.coda.length; }
+
   // Vero finché resta qualcosa da battere.
   get occupata(): boolean { return this.coda.length > 0 || this.attive.some((b) => b.lasciata); }
 
@@ -129,7 +145,7 @@ export class Tastiera {
   quadro(): void {
     this.quadri++;
     this.attive = this.attive.filter((b) => {
-      if (++b.quadri < QUADRI || !b.lasciata) return true;
+      if (++b.quadri < (principale(b) === STOP ? QUADRI_STOP : QUADRI) || !b.lasciata) return true;
       this.lasciati.set(principale(b), this.quadri);
       return false;
     });

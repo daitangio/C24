@@ -1,14 +1,14 @@
 # PPU ridotta: base di conoscenza
 
-Versione 0.16, esportata dal documento di lavoro il 29 dicembre 2026.
+Versione 0.17, esportata dal documento di lavoro il 29 dicembre 2026.
 
 ## In breve
 
-La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.16: i conti tornano sulla carta, e chip video, CPU e Kernal girano in un emulatore. BASIC e SID mancano ancora.
+La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.17: i conti tornano sulla carta, e chip video, CPU, Kernal e BASIC girano in un emulatore. Mancano ancora SID, nastro e joystick.
 
-I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è portare il BASIC 2.5.
+I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è il resto della macchina: nastro, SID e joystick.
 
-## Specifiche attuali (v0.16)
+## Specifiche attuali (v0.17)
 
 Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti che usano gli stessi pixel del testo.
 
@@ -36,7 +36,7 @@ Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti ch
 
 ### Schema a blocchi
 
-*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.16)*
+*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.17)*
 
 Chip\
 CPU 65C816 · scrive grafica e registri\
@@ -77,7 +77,8 @@ Il chip legge solo la RAM, quindi la finestra può stare in uno qualsiasi dei 16
 | `$01` | Finestra video predefinita | 64 KB |
 | `$02` | Programma BASIC | 64 KB |
 | `$03` | Variabili e stringhe del BASIC | 64 KB |
-| `$04-$0F` | Dati, linguaggio macchina e altre finestre video | 768 KB |
+| `$04-$0E` | Dati, linguaggio macchina e altre finestre video | 704 KB |
+| `$0F` | Area di lavoro del BASIC, solo durante la pulizia delle stringhe e RENUMBER | 64 KB |
 
 ### Indirizzamento
 
@@ -209,7 +210,7 @@ La ROM è da 200 ns, come quella della cartuccia. A 2,86 MHz un ciclo della CPU 
 | `$80:4400-$BFFF` | Libero | 31 KB |
 | `$80:C000-$FFFF` | Kernal | 16 KB |
 
-Le dimensioni sono limiti di progetto, non misure: nel C64 Kernal e BASIC occupano 16 KB in tutto.
+Le dimensioni sono limiti di progetto. Oggi il BASIC occupa 10,8 KB e il Kernal circa 3. Nello spazio libero c’è una dimostrazione in linguaggio macchina da circa 10 KB, che si avvia con `SYS $804400`.
 
 ### Kernal
 
@@ -239,9 +240,9 @@ Ogni voce si chiama con `JSL` e con registri da 8 o 16 bit. Conserva tutti i reg
 
 #### Memoria e interrupt (proposta)
 
-- **Banco `$00`:** il Kernal ha una sua pagina diretta in `$0200-$02FF` e i vettori in `$0300-$03FF`. Lo stack scende da `$1FFF`. La pagina zero resta al BASIC e ai programmi.
+- **Banco `$00`:** il Kernal ha una sua pagina diretta in `$0200-$02FF` e i vettori in `$0300-$03FF`. Lo stack scende da `$1FFF`. La pagina zero resta al BASIC e ai programmi. Il byte $0200 ha il bit 7 a 1 mentre RUN/STOP è premuto: basta leggerlo, senza chiamare STOP.
 - **Banco `$01`:** mappa in `$0000`, caratteri in `$1000`, tabella sprite in `$3000`, immagini da `$3400`.
-- **Vettori in RAM:** 3 byte ciascuno, nell’ordine IRQ, NMI, BRK, `CHROUT`, `CHRIN`, `GETIN`, `STOP`. Gli interrupt ci passano prima di salvare i registri, così un interrupt di linea può ancora agire nell’HBlank.
+- **Vettori in RAM:** 3 byte ciascuno, nell’ordine IRQ, NMI, BRK, `CHROUT`, `CHRIN`, `GETIN`, `STOP` per il Kernal e `ERROR`, `MAIN`, `CRUNCH`, `LIST`, `GONE`, `EVAL`, `USR` per il BASIC. Gli interrupt ci passano prima di salvare i registri, così un interrupt di linea può ancora agire nell’HBlank. Segue, in `$032A`, il puntatore alla tabella delle estensioni del BASIC.
 - **60 Hz:** il timer A della CIA 1 dà 60 interrupt al secondo in NTSC e in PAL, per orologio, cursore e tastiera. I flag del chip video, come la collisione, restano ai programmi.
 - **RUN/STOP con RESTORE:** rimette a posto il Kernal e torna al BASIC senza toccare il programma. `BRK` fa lo stesso.
 
@@ -256,7 +257,7 @@ Ogni voce si chiama con `JSL` e con registri da 8 o 16 bit. Conserva tutti i reg
 
 ### BASIC
 
-Il BASIC 2.5 è il BASIC V2 del C64 più 10 parole nuove. Sono decisi la compatibilità con il V2, i numeri reali, i nuovi controlli con blocchi `BEGIN`/`BEND`, i numeri esadecimali, `RENUMBER`, gli indirizzi a 24 bit, i due banchi di memoria e le estensioni su cartuccia. Gli altri dettagli sono proposte da confermare.
+Il BASIC 2.5 è il BASIC V2 del C64 più 10 parole nuove. È nella ROM dell’emulatore. Sono decisi la compatibilità con il V2, i numeri reali, i nuovi controlli con blocchi `BEGIN`/`BEND`, i numeri esadecimali, `RENUMBER`, gli indirizzi a 24 bit, i due banchi di memoria e le estensioni su cartuccia. Gli altri dettagli sono proposte da confermare.
 
 #### Parole nuove
 
@@ -289,13 +290,17 @@ I token sono quelli dei [BASIC 3.5 e 7.0](https://www.commodore.ca/manuals/funet
 #### Regole
 
 - **Numeri:** come nel V2, reali da 5 byte, interi a 16 bit con `%` e stringhe con `$`.
-- **IF su una riga:** `IF … THEN … : ELSE …`.
+- **IF su una riga:** `IF … THEN … : ELSE …`. `ELSE` appartiene all’`IF` più vicino sulla stessa riga.
 - **IF a blocco:** `IF … THEN BEGIN … BEND`, [come nel C128](https://www.manualslib.com/manual/826608/Commodore-128.html?page=248). `ELSE` va sulla stessa riga di `BEND`, dopo i due punti, e può aprire un altro blocco. Le altre istruzioni sulla riga di `BEND` si eseguono solo se la condizione è vera.
-- **Esadecimali:** le costanti come `$D020` valgono in ogni espressione, fino a `$FFFFFF`. Anche `VAL` le accetta. Le cifre dopo `$` non diventano token, altrimenti `$DEF0` conterrebbe la parola `DEF`.
+- **Esadecimali:** le costanti come `$D020` valgono in ogni espressione, fino a `$FFFFFF`. Anche `VAL` le accetta. Le cifre dopo `$` non diventano token, altrimenti `$DEF0` conterrebbe la parola `DEF`. Serve uno spazio tra la costante e una parola che comincia con una lettera da A a F.
 - **Indirizzi:** `PEEK`, `POKE`, `WAIT` e `SYS` accettano 24 bit. Sotto 65536 indicano il banco `$00`, come nel V2, quindi `BANK` non serve più.
 - **RENUMBER:** `RENUMBER inizio, passo, da riga`, con valori predefiniti 10, 10 e prima riga. Aggiorna `GOTO`, `GOSUB`, `THEN`, `ELSE`, `RUN` e `ON`. Se una riga citata non esiste, segnala l’errore e non modifica nulla.
 - **Memoria:** programma nel banco `$02`, variabili e stringhe nel banco `$03`, 64 KB ciascuno. I puntatori restano a 16 bit, quindi il codice è compatto e veloce.
-- **Velocità:** il clock è 2,8 volte quello del C64. Una cache fuori dal testo ricorda le destinazioni dei salti e la pulizia delle stringhe ha tempo lineare.
+- **Spazio per il linguaggio macchina:** il BASIC non tocca la pagina zero da `$80`, `$00:0400-$11FF`, `$03:0000-$00FF` e i banchi da `$04` a `$0E`.
+- **SYS:** il programma parte con registri a 16 bit, pagina diretta e banco dati 0. Torna al BASIC con `RTL`.
+- **Periferiche:** finché manca il nastro, `LOAD`, `SAVE`, `OPEN` e gli altri comandi per i file danno `?DEVICE NOT PRESENT ERROR`.
+- **Errori nuovi:** 31 `LOOP WITHOUT DO`, 32 `LOOP NOT FOUND`, 33 `BEND NOT FOUND`, 34 `LINE NUMBER TOO LARGE`.
+- **Velocità:** nell’emulatore il Creative Computing Benchmark dura 41 secondi, contro 1 minuto e 53 [del C64](https://awesome.ecosyste.ms/projects/github.com%2Frprouse%2F8bit-benchmarks), e dà lo stesso errore numerico, circa 0,00104. Una cache fuori dal testo ricorda le destinazioni dei salti e la pulizia delle stringhe ha tempo lineare.
 
 #### Compatibilità con i programmi del C64
 
@@ -304,22 +309,21 @@ I token sono quelli dei [BASIC 3.5 e 7.0](https://www.commodore.ca/manuals/funet
 - **Non girano:** quelli che usano `POKE` su VIC-II, memoria dello schermo o pagina zero, e quelli che chiamano linguaggio macchina con `SYS`.
 - **Nomi:** le 10 parole nuove non si possono più usare come variabili nelle righe digitate, per esempio `DO=5`.
 
-#### Spazio nei 16 KB (stima)
+#### Spazio nei 16 KB
 
-| Parte | KB |
+| Parte | Byte |
 | --- | --- |
-| BASIC V2, [come nel C64](https://c64-wiki.com/wiki/BASIC-ROM) | 9,2 |
-| `DO`, `LOOP`, `EXIT`, `WHILE`, `UNTIL` | 0,5 |
-| `ELSE`, `BEGIN`, `BEND` | 0,3 |
-| Esadecimali e indirizzi a 24 bit | 0,3 |
-| `RENUMBER` | 0,6 |
-| Estensioni su cartuccia | 0,4 |
-| Cache dei salti e pulizia delle stringhe | 0,6 |
-| Nuovi messaggi di errore | 0,1 |
-| **Totale** | **12,0** |
-| Libero | 4,0 |
+| Interprete e funzioni del V2 | 6.772 |
+| Numeri reali | 2.582 |
+| `DO`, `LOOP`, `EXIT`, `ELSE`, `BEGIN`, `BEND` | 435 |
+| `RENUMBER` | 644 |
+| Estensioni su cartuccia | 287 |
+| Pulizia delle stringhe | 173 |
+| Esadecimali | 143 |
+| **Totale** | **11.036** |
+| Libero | 5.348 |
 
-Il dato del V2 è la dimensione reale sul 6510; gli altri sono stime di Claude. Mancano comandi per sprite e suono: si usano `POKE` o una cartuccia.
+Sono misure sulla ROM dell’emulatore. Mancano comandi per sprite e suono: si usano `POKE` o una cartuccia.
 
 ## Cartuccia di espansione
 
@@ -363,12 +367,32 @@ Una cartuccia può aggiungere fino a 128 parole al BASIC, come faceva il Super E
 2. Termina con `RTL` e il BASIC si avvia con le parole nuove.
 3. Il BASIC le riconosce, le mostra con `LIST` e chiama le routine della cartuccia.
 
-- **Tabella:** nomi delle parole nel formato del V2 (ultima lettera con il bit 7 a 1), numero dei comandi, poi delle funzioni, e indirizzo di ogni routine.
+- **Tabella:** numero dei comandi e numero delle funzioni, 1 byte ciascuno; indirizzo di ogni routine, 3 byte; nomi nel formato del V2, con il bit 7 a 1 nell’ultima lettera, chiusi da uno zero.
 - **Token:** ogni parola occupa 2 byte, `$FE` seguito da un numero tra `$80` e `$FF`. I numeri più bassi restano al BASIC, che usa `$18` e `$19` per `BEGIN` e `BEND`. Il Super Expander usava [`$CC-$DD`](https://www.commodore.ca/manuals/funet/cbm/programming/cbm-basic-tokens.txt), che qui si scontrerebbero con `HEX$` ed `ELSE`.
 - **THEN:** nel C64 una parola nuova subito dopo `THEN` [dava errore](https://en.wikipedia.org/wiki/Super_Expander_64), perché lì il BASIC non passava dai vettori. Qui `THEN` ed `ELSE` usano la stessa strada degli altri comandi.
 - **Vettori:** restano in RAM anche quelli del V2, per le estensioni più complesse. Il Kernal li imposta prima di cercare la cartuccia.
-- **Routine utili:** una jump table da `$80:0000`, con 16 voci da 4 byte, offre `EXTEND` e le funzioni per leggere espressioni e variabili, restituire risultati e segnalare errori. Le prime due voci servono al Kernal: avvio e ritorno a READY.
-- **Senza cartuccia:** il programma si carica e si lista, ma il comando dà `?SYNTAX ERROR`.
+- **Registri:** le routine partono con registri a 8 bit, pagina diretta 0 e banco dati `$03`, e devono restituirli così. In A c’è il carattere che segue la parola. Tornano con `RTL` dopo aver letto i loro argomenti.
+- **Senza cartuccia:** il programma resta in memoria, ma `LIST` salta le parole nuove ed eseguirle dà `?SYNTAX ERROR`.
+
+Il BASIC offre alle cartucce queste routine, da chiamare con `JSL`. [Un esempio completo](https://github.com/daitangio/C24/blob/main/rom/esempio.s) aggiunge due comandi e due funzioni.
+
+| Indirizzo | Nome | Funzione |
+| --- | --- | --- |
+| `$80:0000` | `COLD` | Avvio a freddo, per il Kernal |
+| `$80:0004` | `WARM` | Ritorno a READY, per il Kernal |
+| `$80:0008` | `EXTEND` | Riceve la tabella delle parole: indirizzo in A, banco in X |
+| `$80:000C` | `CHRGET` | Passa al carattere successivo e lo dà in A |
+| `$80:0010` | `CHRGOT` | Dà di nuovo in A il carattere attuale |
+| `$80:0014` | `FRMEVL` | Calcola un’espressione. A = 0 se è un numero, 255 se è una stringa |
+| `$80:0018` | `FRMNUM` | Calcola un’espressione numerica |
+| `$80:001C` | `GETBYT` | Calcola un’espressione da 0 a 255 e la dà in X |
+| `$80:0020` | `GETADR` | Dà il risultato come intero a 24 bit: A basso, Y medio, X alto |
+| `$80:0024` | `SYNCHR` | Pretende il carattere in A, per esempio una parentesi, e lo supera |
+| `$80:0028` | `PTRGET` | Legge il nome di una variabile e ne dà l’indirizzo nel banco `$03`: A basso, Y alto |
+| `$80:002C` | `GETSTR` | Dà la stringa calcolata: lunghezza in A, indirizzo in X e Y |
+| `$80:0030` | `PUTNUM` | Restituisce un intero: A basso, Y medio, X alto |
+| `$80:0034` | `PUTSTR` | Restituisce il testo del banco `$03` in A e Y, chiuso da uno zero |
+| `$80:0038` | `ERROR` | Ferma il programma con l’errore numero X |
 
 ### Hardware
 
@@ -381,7 +405,7 @@ Una cartuccia può aggiungere fino a 128 parole al BASIC, come faceva il Super E
 
 Il computer ha una porta nastro identica a quella del C64, un’uscita RGB analogica, una composita monocromatica, due SID in stereo, la tastiera e due porte joystick. Esiste in versione NTSC e PAL; dove non è indicato, i valori sono NTSC.
 
-*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.16)*
+*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.17)*
 
 CPU 65C816 · 2,86 MHz\
 ROM interna · 64 KB: Kernal e BASIC\
@@ -571,6 +595,7 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 - Formato dei dati: campi nell’ordine delle tabelle a partire dal bit 0, byte basso per primo. Ogni gruppo di 8 pixel usa 3 byte, uno per ciascun bit del colore, con il pixel di sinistra nel bit 7
 - Nome del progetto: C24, con il codice su [github.com/daitangio/C24](https://github.com/daitangio/C24)
 - Vettori del 65C816 invariati e jump table del Kernal diversa da quella del C64
+- Kernal: SHIFT con una lettera dà la minuscola e il testo ha 8 tinte; gli altri 8 colori del C64 diventano la tinta più vicina
 - Chip del 1988 e CPU rallentata a 2,86 MHz (variante 2), con accesso alternato alla RAM, come nel C64, e mappa del testo in un buffer da due righe
 - Cartuccia ROM da 64 KB a 4 MB: il Kernal ne verifica la presenza e le cede il controllo, con un design semplice
 - Porta nastro compatibile con il C64, con identiche specifiche
@@ -596,6 +621,9 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 | SID in versione 8580 | Disponibile nel 1988 e alimentato a 9 V anziché 12 |
 | Joystick sulla CIA 2, separati dalla tastiera | Evita i tasti fantasma del C64, senza chip in più |
 | Divisore 29 per SID e CIA in PAL | Con 28 le note sarebbero quasi mezzo semitono più alte che nel C64 PAL |
+| Banco $0F come area di lavoro del BASIC | Le stringhe si riordinano in un solo passaggio e RENUMBER controlla tutto prima di sostituire il programma |
+| SYS con registri a 16 bit e ritorno con RTL | Il programma può stare in qualsiasi banco, in RAM o in ROM |
+| ELSE legato all’IF più vicino della riga | Toglie ogni dubbio quando sulla stessa riga ci sono due IF |
 
 ### Soluzioni scartate
 
@@ -717,7 +745,7 @@ L’emulatore è una pagina web scritta in TypeScript, che si apre su telefono e
 | 1. Chip video (fatto) | Testo 80×25 e 128 sprite in movimento, letti da una finestra da 64 KB | Accessi per linea (massimo 182), limite di 30 sprite 32×32, collisioni |
 | 2. CPU e mappa della memoria (fatto) | 65C816, RAM, ROM, registri e interrupt | [Test pubblici](https://github.com/SingleStepTests/65816) istruzione per istruzione |
 | 3. Kernal minimo (fatto) | Avvio, schermo, tastiera e font nuovo | Programmi di prova in linguaggio macchina |
-| 4. BASIC 2.5 | V2 dal [codice Microsoft](https://github.com/microsoft/BASIC-M6502) con licenza MIT, poi le 10 parole nuove | Programmi V2 di prova |
+| 4. BASIC 2.5 (fatto) | V2 dal [codice Microsoft](https://github.com/microsoft/BASIC-M6502) con licenza MIT, poi le 10 parole nuove | Programmi di prova e confronto dei calcoli |
 | 5. Resto della macchina | SID, nastro, joystick, cartuccia e PAL | Prove per singola periferica |
 
 - **Tempo:** avanza una linea per volta, con 182 cicli di CPU e poi il disegno della linea. Basta perché CPU e chip non si ostacolano mai.
@@ -733,18 +761,18 @@ Un programma di prova in ROM sposta 128 sprite e cambia un colore a ogni linea. 
 
 Il passo 3 aggiunge un Kernal scritto da zero, perché quelli esistenti non si possono riusare: quello del [Commander X16](https://github.com/X16Community/x16-rom) contiene codice Commodore con licenza commerciale, quello del [MEGA65](https://github.com/MEGA65/open-roms) è LGPL. Occupa circa 3 KB dei 16 previsti, si avvia in circa 50 ms e a riposo usa il 2-3% della CPU. Tastiera e orologio passano da una CIA emulata, tradotta dal progetto [ChronoCoders/C64](https://github.com/ChronoCoders/C64) con licenza MIT.
 
-Al posto del BASIC c’è un segnaposto che legge le righe e conosce solo il comando `DEMO`.
+Il passo 4 porta sul 65C816 il [BASIC per 6502 di Microsoft](https://github.com/microsoft/BASIC-M6502), con licenza MIT, e aggiunge le parole nuove. Su 4.000 coppie di numeri a caso le quattro operazioni sbagliano al massimo di mezza unità dell’ultimo bit. Il primo `RND(1)` dopo l’accensione dà .185564016, come nel C64. Oltre 5.000 espressioni generate a caso danno lo stesso risultato di JavaScript.
 
 ## Questioni aperte
 
-Nessuna di queste domande blocca il passo 4 dell’emulatore, cioè il BASIC 2.5.
+Nessuna di queste domande blocca il passo 5 dell’emulatore, cioè il resto della macchina.
 
 - [ ] Da quale Commodore deriva l’architettura? Proposta: il C256, successore del C128 mai prodotto, per il quale [Dave Haynie sperava di usare il 65816](https://dfarq.homeip.net/65c816-cpu-the-chip-in-the-apple-iigs-snes-and-more/).
 - [ ] Serve un’unità a dischi? Sulla CIA 2 restano 3 linee libere, ma il bus seriale del C64 [ne usa 5](https://www.commodore.ca/manuals/funet/cbm/schematics/computers/c64/manual-html/Page_13.html): ATN in uscita, CLK e DATA sia in uscita sia in ingresso.
 - [ ] Il chip deve fare anche da DMA nel VBlank? Gli restano almeno 10.650 accessi liberi per quadro, circa 21 KB copiati da RAM a RAM. La CPU da sola impiega quasi 10 quadri per copiare 64 KB.
 - [ ] I 2 bit liberi della cella servono ad arrivare a 1.024 caratteri?
-- [ ] Vanno bene i dettagli delle estensioni su cartuccia: tabella delle parole, prefisso `$FE` e routine `EXTEND`?
-- [ ] Vanno bene i dettagli del Kernal: minuscole con SHIFT al posto dei semigrafici, 8 tinte per il testo, nomi e ordine delle routine?
+- [ ] Vanno bene i dettagli delle estensioni su cartuccia: tabella delle parole, prefisso `$FE` e le 15 routine offerte dal BASIC?
+- [ ] Vanno bene i nomi e l’ordine delle routine del Kernal?
 
 ## Riferimento: la S-PPU del Super Nintendo
 
@@ -769,6 +797,7 @@ Il periodo di progettazione, tra il 1986 e il 1988, è una stima. [NamuWiki](htt
 
 | Versione | Data | Contenuto |
 | --- | --- | --- |
+| 0.17 | 29 dicembre 2026 | BASIC 2.5 nell’emulatore: misure di spazio e velocità, uso della memoria, routine per le cartucce. Confermate minuscole con SHIFT e 8 tinte per il testo |
 | 0.16 | 29 dicembre 2026 | Kernal minimo nell’emulatore: routine, vettori, uso della memoria, codici dei caratteri e tastiera. Font da 1 KB in ROM |
 | 0.15 | 29 dicembre 2026 | Emulatore con CPU e mappa della memoria, primo programma in ROM. Proposti i dettagli su interrupt, ROM ripetuta e banchi vuoti |
 | 0.14 | 29 dicembre 2026 | Nome C24 e repository su GitHub. Emulatore del chip video; confermate le scelte su sprite, colore 0 e formato dei dati, proposti i bit dei registri |

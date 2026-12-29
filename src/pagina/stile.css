@@ -68,13 +68,13 @@ canvas { display: block; width: 100%; image-rendering: pixelated; }
 .scene, .comandi { display: flex; flex-wrap: wrap; gap: 8px; }
 button {
   min-height: 44px;
-  padding: 0 16px;
+  padding: 4px 14px;
   border: 1px solid var(--bordo);
   border-bottom-width: 3px;
   border-radius: 6px;
   background: var(--rilievo);
   color: var(--testo);
-  font: 600 16px Barlow, 'Segoe UI', sans-serif;
+  font: 600 16px/1.2 Barlow, 'Segoe UI', sans-serif;
   cursor: pointer;
 }
 button:active { border-bottom-width: 1px; translate: 0 2px; }
@@ -87,6 +87,10 @@ dl div { border-top: 1px solid var(--bordo); padding-top: 8px; }
 dt { font-size: 15px; }
 dd { margin: 0; font-size: 15px; }
 dd b { font: 400 26px/1.3 Michroma, 'Arial Black', sans-serif; display: block; font-variant-numeric: tabular-nums; }
+
+dl.parole { display: block; margin: 14px 0; }
+.parole div { display: grid; grid-template-columns: 17em minmax(0, 1fr); gap: 0 22px; padding-block: 6px; }
+.parole dt { font-weight: 600; }
 
 section { margin-top: 34px; }
 .usi { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 14px 0; padding: 0; }
@@ -105,5 +109,6 @@ a { color: inherit; font-weight: 600; }
   .speciali { grid-template-columns: repeat(6, auto); margin-inline: 4px; }
   .speciali button { font-size: 13px; }
   dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .parole div { grid-template-columns: minmax(0, 1fr); }
   .scene button { flex: 1 1 40%; }
 }

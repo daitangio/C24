@@ -16,5 +16,6 @@ for (const [da, a] of [
   ['LICENSE', 'dist/LICENSE.txt'],
   ['src/cpu/LICENZA-nes-emu.txt', 'dist/js/cpu/LICENZA-nes-emu.txt'],
   ['src/chip/LICENZA-ChronoCoders-C64.txt', 'dist/js/chip/LICENZA-ChronoCoders-C64.txt'],
+  ['rom/LICENZA-Microsoft-BASIC.txt', 'dist/js/rom/LICENZA-Microsoft-BASIC.txt'],
 ]) cpSync(radice + da, radice + a);
 console.log('Pagina pronta in dist/');

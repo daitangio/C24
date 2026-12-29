@@ -17,15 +17,15 @@ Tutti i dettagli sono in [docs/specifiche.md](docs/specifiche.md).
 
 ## Stato
 
-Le specifiche sono alla versione 0.16. L'emulatore cresce un passo alla volta:
+Le specifiche sono alla versione 0.17. L'emulatore cresce un passo alla volta:
 
 - [x] Chip video: testo, sprite e conteggio degli accessi in memoria
 - [x] CPU 65C816, mappa della memoria e interrupt
 - [x] Kernal minimo: avvio, schermo, tastiera, orologio
-- [ ] BASIC 2.5
+- [x] BASIC 2.5
 - [ ] SID, nastro, joystick, cartuccia e PAL completo
 
-Al posto del BASIC la ROM contiene un segnaposto: legge le righe e conosce solo il comando `DEMO`, che avvia un programma in linguaggio macchina.
+Il BASIC 2.5 è il V2 con `DO`/`LOOP`, `ELSE`, `BEGIN`/`BEND`, numeri esadecimali, `RENUMBER` e parole aggiunte dalle cartucce. `LOAD`, `SAVE` e gli altri comandi per le periferiche rispondono `?DEVICE NOT PRESENT ERROR`: arrivano con il nastro. `SYS $804400` avvia una dimostrazione in linguaggio macchina.
 
 ## Provarlo
 
@@ -36,7 +36,10 @@ npm install   # solo la prima volta: installa il compilatore TypeScript
 npm start     # costruisce la pagina, poi apri http://localhost:8024
 npm test      # controlla i tipi ed esegue i test
 npm run build # costruisce solo la pagina, nella cartella dist/
+npm run basic -- programma.bas # esegue un programma BASIC nel terminale, senza schermo
 ```
+
+Un programma si può anche incollare nella pagina. Per esempio [esempi/palline.bas](esempi/palline.bas) muove quattro sprite.
 
 Per modificare la ROM serve anche l'assemblatore del progetto [cc65](https://cc65.github.io):
 
@@ -59,11 +62,16 @@ Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamen
 - `src/cpu/`: la CPU 65C816
 - `src/chip/`: il chip video, una linea per volta, la scrittura dei suoi formati e la CIA
 - `src/macchina/`: il computer, cioè bus, memoria, interrupt e tastiera
-- `src/rom/`: il font, la parte pubblica del Kernal e la ROM assemblata
+- `src/rom/`: il font, la parte pubblica di Kernal e BASIC, la ROM assemblata
 - `src/demo/`: le scene di prova del chip video
 - `src/pagina/`: la pagina
-- `rom/`: i sorgenti in assembly, cioè `kernal.s`, `pronto.s` (segnaposto del BASIC) e `prova.s` (comando `DEMO`)
-- `strumenti/`: costruzione della pagina e della ROM, server locale, prova completa della CPU
+- `rom/`: i sorgenti in assembly
+  - `kernal.s`: il Kernal
+  - `basic.s`: l'interprete, che include `basic-dati.s` (memoria e tabelle), `nuove.s` (le parti nuove del 2.5) e `reali.s` (numeri reali)
+  - `prova.s`: la dimostrazione in linguaggio macchina
+  - `esempio.s`: una cartuccia che aggiunge quattro parole al BASIC, da usare come modello
+- `esempi/`: programmi BASIC
+- `strumenti/`: costruzione della pagina e della ROM, server locale, BASIC nel terminale, prova completa della CPU
 - `test/`: i test
 - `dist/`: la pagina costruita, non inclusa nel repository
 
@@ -74,5 +82,6 @@ Chi modifica il codice, persona o agente, trova le regole in [AGENTS.md](AGENTS.
 Il progetto ha licenza [MIT](LICENSE). Usa anche, sempre con licenza MIT:
 
 - la CPU 65C816 di [nes-emu](https://github.com/lmajamaa/nes-emu), Copyright (c) 2019-2026 lmajamaa: [testo della licenza](src/cpu/LICENZA-nes-emu.txt)
+- il BASIC 1.1 per 6502 di [Microsoft](https://github.com/microsoft/BASIC-M6502), da cui deriva il BASIC 2.5, Copyright (c) Microsoft Corporation: [testo della licenza](rom/LICENZA-Microsoft-BASIC.txt)
 - la CIA 6526 di [ChronoCoders/C64](https://github.com/ChronoCoders/C64), tradotta da C, Copyright (c) 2026 Altug Tatlisu: [testo della licenza](src/chip/LICENZA-ChronoCoders-C64.txt)
 - un campione delle prove di [SingleStepTests/65816](https://github.com/SingleStepTests/65816), Copyright (c) Thomas Harte et al.: [testo della licenza](test/dati/LICENZA-SingleStepTests.txt)

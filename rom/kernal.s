@@ -10,6 +10,8 @@
         .p816
         .smart  off
         .include "dati/kernal.inc"
+        .include "dati/basic.inc"
+        .import error_base, main_base, crunch_base, lista_base, gone_base, eval_base, usr_base
 
 ; Chip video
 PPU_CONTROLLO = $D000
@@ -37,8 +39,6 @@ CIA2_CRA      = $DD0E
 MAPPA         = W_BANCO * $10000 + W_MAPPA
 TABELLA       = W_BANCO * $10000 + W_SPRITE
 CARTUCCIA     = $400000
-BASIC_FREDDO  = $800000
-BASIC_CALDO   = $800004
 
 PAGINA        = $0200           ; pagina diretta del Kernal
 PILA          = $1FFF           ; cima dello stack
@@ -60,6 +60,9 @@ MAX_TASTI     = 10
 
 ; ---------------------------------------------------------------------------
         .segment "PAGINA" : zeropage
+
+tasto_stop:  .res 2             ; K_STKEY: bit 7 a 1 mentre RUN/STOP è premuto
+        .assert tasto_stop + PAGINA = K_STKEY, lderror, "K_STKEY fuori posto"
 
 schermo:                        ; azzerato da CINT
 carattere:   .res 2
@@ -219,7 +222,7 @@ avvio:
 @basic:
         jsr     accendi
         cli
-        jml     BASIC_FREDDO
+        jml     B_COLD
 
 ; STOP + RESTORE e BRK: si riparte senza toccare i programmi in memoria.
 riparti:
@@ -233,7 +236,7 @@ riparti:
         jsr     video
         jsr     accendi
         cli
-        jml     BASIC_CALDO
+        jml     B_WARM
 
 assente:                                ; voci libere della jump table
         sec
@@ -285,6 +288,7 @@ vettori:
 vettori_rom:
         .faraddr irq_base, nmi_base, riparti
         .faraddr k_chrout, k_chrin, k_getin, k_stop
+        .faraddr error_base, main_base, crunch_base, lista_base, gone_base, eval_base, usr_base
 vettori_rom_fine:
 
 ; IOINIT: CIA, SID e tastiera. Avvia l'interrupt a 60 Hz.
@@ -1370,6 +1374,7 @@ tastiera:
         and     #$EF
         sta     adesso + 6
         lda     adesso + 7
+        sta     tasto_stop
         and     #$DB
         sta     adesso + 7
 
