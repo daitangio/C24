@@ -1,14 +1,14 @@
 # PPU ridotta: base di conoscenza
 
-Versione 0.19, esportata dal documento di lavoro il 29 dicembre 2026.
+Versione 0.20, esportata dal documento di lavoro il 29 dicembre 2026.
 
 ## In breve
 
-La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.19: i conti tornano sulla carta, e chip video, CPU, Kernal, BASIC, nastro e suono girano in un emulatore. Mancano ancora i joystick.
+La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.20: i conti tornano sulla carta, e chip video, CPU, Kernal, BASIC, nastro e suono girano in un emulatore. Mancano ancora i joystick.
 
 I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è il resto della macchina: joystick e paddle.
 
-## Specifiche attuali (v0.19)
+## Specifiche attuali (v0.20)
 
 Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti che usano gli stessi pixel del testo.
 
@@ -36,7 +36,7 @@ Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti ch
 
 ### Schema a blocchi
 
-*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.19)*
+*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.20)*
 
 Chip\
 CPU 65C816 · scrive grafica e registri\
@@ -420,7 +420,7 @@ Il BASIC offre alle cartucce queste routine, da chiamare con `JSL`. [Un esempio 
 
 Il computer ha una porta nastro identica a quella del C64, un’uscita RGB analogica, una composita monocromatica, due SID in stereo, la tastiera e due porte joystick. Esiste in versione NTSC e PAL; dove non è indicato, i valori sono NTSC.
 
-*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.19)*
+*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.20)*
 
 CPU 65C816 · 2,86 MHz\
 ROM interna · 64 KB: Kernal e BASIC\
@@ -515,10 +515,10 @@ Ai fini degli accessi in memoria, i bordi fanno parte di HBlank (270 pixel) e VB
 ### Audio
 
 - **Chip:** due SID 8580, la versione [montata dal 1986-1987](https://c64-wiki.com/wiki/SID). Insieme danno 6 voci.
-- **Uscita:** due prese RCA, un SID per canale.
+- **Uscita:** due prese RCA, un SID per canale. La presa destra ha un interruttore: se è vuota, dalla sinistra esce la somma dei due SID.
 - **Intonazione:** la stessa del C64 NTSC, quindi valgono le stesse tabelle di frequenza.
 - **Registri:** ogni SID ha i 29 del C64. Si leggono solo i due paddle, `OSC3` ed `ENV3`.
-- **Programmi del C64:** usano solo il SID 1, quindi suonano solo a sinistra. Nella pagina dell’emulatore il pulsante Mono unisce i due canali.
+- **Programmi del C64:** di solito usano solo il SID 1, quindi con due cavi suonano solo a sinistra. Nella pagina dell’emulatore il pulsante Mono unisce i due canali.
 - **Alimentazione:** +5 V e +9 V. I 9 V servono anche a ricavare i 6 V del motore del registratore.
 
 Anche il Commodore 65 montava [due SID 8580](https://en.wikipedia.org/wiki/Commodore_65).
@@ -621,6 +621,7 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 - Cartuccia ROM da 64 KB a 4 MB: il Kernal ne verifica la presenza e le cede il controllo, con un design semplice
 - Porta nastro compatibile con il C64, con identiche specifiche
 - Nastro: motore acceso con la linea a 0, linguaggio macchina caricato solo in `$0400-$11FF` e `$2000-$CFFF`, seconda copia saltata se la prima è perfetta
+- Audio: presa destra con interruttore, così con il solo cavo sinistro si sentono tutti e due i SID
 - Due chip SID
 - Tastiera, due joystick e versione PAL
 
@@ -792,7 +793,6 @@ Nessuna di queste domande blocca il passo 5 dell’emulatore, cioè il resto del
 
 - [ ] Da quale Commodore deriva l’architettura? Proposta: il C256, successore del C128 mai prodotto, per il quale [Dave Haynie sperava di usare il 65816](https://dfarq.homeip.net/65c816-cpu-the-chip-in-the-apple-iigs-snes-and-more/).
 - [ ] Serve un’unità a dischi? Sulla CIA 2 restano 3 linee libere, ma il bus seriale del C64 [ne usa 5](https://www.commodore.ca/manuals/funet/cbm/schematics/computers/c64/manual-html/Page_13.html): ATN in uscita, CLK e DATA sia in uscita sia in ingresso.
-- [ ] I programmi del C64 devono suonare anche a destra? Proposta: se è collegata solo la presa sinistra, da lì esce la somma dei due SID. Serve una presa con interruttore.
 - [ ] Il chip deve fare anche da DMA nel VBlank? Gli restano almeno 10.650 accessi liberi per quadro, circa 21 KB copiati da RAM a RAM. La CPU da sola impiega quasi 10 quadri per copiare 64 KB.
 - [ ] I 2 bit liberi della cella servono ad arrivare a 1.024 caratteri?
 - [ ] Vanno bene i dettagli delle estensioni su cartuccia: tabella delle parole, prefisso `$FE` e le 15 routine offerte dal BASIC?
@@ -821,6 +821,7 @@ Il periodo di progettazione, tra il 1986 e il 1988, è una stima. [NamuWiki](htt
 
 | Versione | Data | Contenuto |
 | --- | --- | --- |
+| 0.20 | 29 dicembre 2026 | Confermata la presa audio destra con interruttore: con il solo cavo sinistro esce la somma dei due SID |
 | 0.19 | 29 dicembre 2026 | Due SID 8580 nell’emulatore, con audio stereo. Confermate le tre scelte sul nastro: motore, indirizzi del linguaggio macchina, seconda copia |
 | 0.18 | 29 dicembre 2026 | Nastro nell’emulatore: 12 routine del Kernal, LOAD, SAVE e file di dati, correzione degli errori, motore. Confermati banco $0F per il BASIC, SYS con RTL ed ELSE legato all’IF più vicino |
 | 0.17 | 29 dicembre 2026 | BASIC 2.5 nell’emulatore: misure di spazio e velocità, uso della memoria, routine per le cartucce. Confermate minuscole con SHIFT e 8 tinte per il testo |

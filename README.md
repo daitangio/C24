@@ -17,7 +17,7 @@ Tutti i dettagli sono in [docs/specifiche.md](docs/specifiche.md).
 
 ## Stato
 
-Le specifiche sono alla versione 0.19. L'emulatore cresce un passo alla volta:
+Le specifiche sono alla versione 0.20. L'emulatore cresce un passo alla volta:
 
 - [x] Chip video: testo, sprite e conteggio degli accessi in memoria
 - [x] CPU 65C816, mappa della memoria e interrupt
