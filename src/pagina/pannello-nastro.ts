@@ -44,7 +44,7 @@ const nomeDi = (file: string): Uint8Array => Uint8Array.from(
 
 const unisci = (file: FileNastro[]): Impulsi => file.flatMap((f, i) => (i ? [PAUSA, ...impulsiDi(f)] : impulsiDi(f)));
 const daBase64 = (testo: string): Uint8Array => Uint8Array.from(atob(testo), (l) => l.charCodeAt(0));
-const nastroDiEsempi = (): Impulsi => unisci(ESEMPI.map(([nome, prg]) => daPrg(daBase64(prg), nomeDi(nome))));
+const nastroDiEsempi = (): Impulsi => unisci(Object.entries(ESEMPI).map(([nome, { prg }]) => daPrg(daBase64(prg), nomeDi(nome))));
 
 function ricorda(impulsi: Impulsi): boolean {
   try {

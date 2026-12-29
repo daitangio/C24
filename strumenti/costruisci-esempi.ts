@@ -24,14 +24,21 @@ export function compila(sorgente: string): Uint8Array {
 
 export function modulo(): string {
   const voci = readdirSync(CARTELLA).filter((f) => f.endsWith('.bas')).sort().map((f) => {
-    const prg = Buffer.from(compila(readFileSync(new URL(f, CARTELLA), 'utf8')));
-    return `  ['${f.slice(0, -4).toUpperCase()}', '${prg.toString('base64')}'],`;
+    const listato = readFileSync(new URL(f, CARTELLA), 'utf8').trimEnd();
+    const prg = Buffer.from(compila(listato));
+    const righe = listato.split('\n').map((r) => `      ${JSON.stringify(r)},`);
+    return `  ${f.slice(0, -4).toUpperCase()}: {
+    prg: '${prg.toString('base64')}',
+    listato: [
+${righe.join('\n')}
+    ].join('\\n'),
+  },`;
   });
-  return `// Programmi di esempi/ come file PRG. Generato da strumenti/costruisci-esempi.ts.
+  return `// Programmi di esempi/, come file PRG e come testo. Generato da strumenti/costruisci-esempi.ts.
 
-export const ESEMPI: readonly (readonly [nome: string, prg: string])[] = [
+export const ESEMPI = {
 ${voci.join('\n')}
-];
+} as const;
 `;
 }
 

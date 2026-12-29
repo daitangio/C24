@@ -317,5 +317,5 @@ test('file ZIP: andata e ritorno, e lettura di quelli compressi', async () => {
 
 test('il nastro di esempi della pagina corrisponde ai listati di esempi/', () => {
   assert.equal(readFileSync(new URL('../src/demo/esempi.ts', import.meta.url), 'utf8'), modulo());
-  assert.ok(ESEMPI.length >= 3);
+  assert.ok(Object.keys(ESEMPI).length >= 4);
 });

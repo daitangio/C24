@@ -7,6 +7,7 @@
 import Cpu65816 from '../cpu/cpu65816.ts';
 import { PPU } from '../chip/ppu.ts';
 import { Cia, CIA } from '../chip/cia.ts';
+import { Sid } from '../chip/sid.ts';
 import { ACCESSI_PER_LINEA, type Standard } from '../chip/parametri.ts';
 import { Registratore } from './registratore.ts';
 import { Tastiera } from './tastiera.ts';
@@ -35,6 +36,8 @@ export class C24 {
   readonly registratore: Registratore;
   readonly cia1: Cia;
   readonly cia2: Cia;
+  // Il primo suona a sinistra, il secondo a destra.
+  readonly sid: readonly [Sid, Sid];
 
   // Cicli della CPU dall'accensione, e quanti ne ha passati ferma in WAI.
   cicli = 0;
@@ -44,8 +47,8 @@ export class C24 {
 
   private readonly rom: Uint8Array;
   private cartuccia: Uint8Array | null = null;
-  // Finché i SID non sono emulati, i loro registri ricordano il valore.
-  private readonly sid = new Uint8Array(0x40);
+  // Cicli che i SID devono ancora fare: conta solo recuperarli prima di ogni accesso.
+  private cicliSid = 0;
   // Clock di SID e CIA: durata di un ciclo e parte già trascorsa.
   private readonly lento: number;
   private fase = 0;
@@ -60,6 +63,7 @@ export class C24 {
     const frequenza = QUARZO[standard] / this.lento;
     this.cia1 = new Cia(frequenza, this.tastiera.piedini);
     this.cia2 = new Cia(frequenza, (a, b) => [this.registratore.tastoGiu ? a & ~NASTRO.TASTO : a, b]);
+    this.sid = [new Sid(frequenza), new Sid(frequenza)];
     this.registratore = new Registratore(frequenza, () => this.cia1.fronteFlag());
     this.cpu = new Cpu65816({
       read: (indirizzo) => this.leggi(indirizzo),
@@ -82,6 +86,7 @@ export class C24 {
     this.ppu.reg[0] = 0;
     this.cia1.reset();
     this.cia2.reset();
+    for (const sid of this.sid) sid.reset();
     this.lineeNastro();
     this.cpu.reset();
   }
@@ -95,6 +100,7 @@ export class C24 {
       this.cia1.clock();
       this.cia2.clock();
       this.registratore.clock();
+      this.cicliSid++;
     }
     if (++this.ciclo === CICLI_CPU_PER_LINEA) {
       this.ciclo = 0;
@@ -141,7 +147,7 @@ export class C24 {
     if (indirizzo <= 0xd00b) return this.ppu.leggi(indirizzo & 0xf);
     if (!dispositivoLento(indirizzo)) return 0;
     this.sincronizza();
-    if (indirizzo < 0xdc00) return this.sid[indirizzo & 0x3f];
+    if (indirizzo < 0xdc00) return this.sidPronto(indirizzo).leggi(indirizzo & 0x1f);
     return (indirizzo < 0xdd00 ? this.cia1 : this.cia2).leggi(indirizzo & 0xf);
   }
 
@@ -149,12 +155,22 @@ export class C24 {
     if (indirizzo <= 0xd00b) this.ppu.scrivi(indirizzo & 0xf, valore);
     if (!dispositivoLento(indirizzo)) return;
     this.sincronizza();
-    if (indirizzo < 0xdc00) this.sid[indirizzo & 0x3f] = valore;
+    if (indirizzo < 0xdc00) this.sidPronto(indirizzo).scrivi(indirizzo & 0x1f, valore);
     else if (indirizzo < 0xdd00) this.cia1.scrivi(indirizzo & 0xf, valore);
     else {
       this.cia2.scrivi(indirizzo & 0xf, valore);
       if ((indirizzo & 0xd) === 0) this.lineeNastro(); // PRA o DDRA
     }
+  }
+
+  private aggiornaSid(): void {
+    for (const sid of this.sid) sid.avanza(this.cicliSid);
+    this.cicliSid = 0;
+  }
+
+  private sidPronto(indirizzo: number): Sid {
+    this.aggiornaSid();
+    return this.sid[(indirizzo >> 5) & 1];
   }
 
   private lineeNastro(): void {
@@ -182,6 +198,7 @@ export class C24 {
     const attesa = this.cicliAttesa;
     this.tastiera.quadro();
     while (this.ppu.quadri === quadri) this.passo();
+    this.aggiornaSid();
     return 1 - (this.cicliAttesa - attesa) / (this.cicli - cicli);
   }
 }

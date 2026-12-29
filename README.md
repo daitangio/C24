@@ -17,18 +17,21 @@ Tutti i dettagli sono in [docs/specifiche.md](docs/specifiche.md).
 
 ## Stato
 
-Le specifiche sono alla versione 0.18. L'emulatore cresce un passo alla volta:
+Le specifiche sono alla versione 0.19. L'emulatore cresce un passo alla volta:
 
 - [x] Chip video: testo, sprite e conteggio degli accessi in memoria
 - [x] CPU 65C816, mappa della memoria e interrupt
 - [x] Kernal minimo: avvio, schermo, tastiera, orologio
 - [x] BASIC 2.5
 - [x] Registratore a nastro, con `LOAD`, `SAVE` e file di dati
-- [ ] SID, joystick, cartuccia e PAL completo
+- [x] Due SID 8580, con audio stereo
+- [ ] Joystick, cartuccia e PAL completo
 
 Il BASIC 2.5 è il V2 con `DO`/`LOOP`, `ELSE`, `BEGIN`/`BEND`, numeri esadecimali, `RENUMBER` e parole aggiunte dalle cartucce. `SYS $804400` avvia una dimostrazione in linguaggio macchina.
 
 Il nastro usa lo stesso formato del C64: la pagina apre file `.tap` e `.prg` e scarica quelli registrati. `LOAD` corregge un byte rovinato con la seconda copia che `SAVE` scrive sempre. I dispositivi sono 0 tastiera, 1 nastro e 3 schermo; gli altri rispondono `?DEVICE NOT PRESENT ERROR`.
+
+Il SID 1 è a `$D400`, come nel C64, e suona a sinistra; il SID 2 è a `$D420` e suona a destra. Dal BASIC si comandano con `POKE`: [esempi/canone.bas](esempi/canone.bas) fa cantare quattro voci.
 
 ## Provarlo
 
@@ -63,11 +66,11 @@ Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamen
 
 - `docs/specifiche.md`: le specifiche complete
 - `src/cpu/`: la CPU 65C816
-- `src/chip/`: il chip video, una linea per volta, la scrittura dei suoi formati e la CIA
+- `src/chip/`: il chip video, una linea per volta, la scrittura dei suoi formati, la CIA e il SID
 - `src/macchina/`: il computer, cioè bus, memoria, interrupt, tastiera e registratore, e i file dei nastri
 - `src/rom/`: il font, la parte pubblica di Kernal e BASIC, la ROM assemblata
 - `src/demo/`: le scene di prova del chip video e i programmi del nastro di esempi
-- `src/pagina/`: la pagina
+- `src/pagina/`: la pagina, con l'uscita audio e il pannello del registratore
 - `rom/`: i sorgenti in assembly
   - `kernal.s`: il Kernal, che include `file.s` (canali e file) e `nastro.s` (registratore)
   - `basic.s`: l'interprete, che include `basic-dati.s` (memoria e tabelle), `nuove.s` (le parti nuove del 2.5) e `reali.s` (numeri reali)
@@ -86,6 +89,8 @@ Il progetto ha licenza [MIT](LICENSE). Usa anche, sempre con licenza MIT:
 
 - la CPU 65C816 di [nes-emu](https://github.com/lmajamaa/nes-emu), Copyright (c) 2019-2026 lmajamaa: [testo della licenza](src/cpu/LICENZA-nes-emu.txt)
 - il BASIC 1.1 per 6502 di [Microsoft](https://github.com/microsoft/BASIC-M6502), da cui deriva il BASIC 2.5, Copyright (c) Microsoft Corporation: [testo della licenza](rom/LICENZA-Microsoft-BASIC.txt)
-- la CIA 6526 di [ChronoCoders/C64](https://github.com/ChronoCoders/C64), tradotta da C, Copyright (c) 2026 Altug Tatlisu: [testo della licenza](src/chip/LICENZA-ChronoCoders-C64.txt)
+- la CIA 6526 e il SID di [ChronoCoders/C64](https://github.com/ChronoCoders/C64), tradotti da C, Copyright (c) 2026 Altug Tatlisu: [testo della licenza](src/chip/LICENZA-ChronoCoders-C64.txt)
 - la lettura e la scrittura dei nastri di [c64util](https://github.com/shayanoh/c64util), adattate: [testo della licenza](src/macchina/LICENZA-c64util.txt)
 - un campione delle prove di [SingleStepTests/65816](https://github.com/SingleStepTests/65816), Copyright (c) Thomas Harte et al.: [testo della licenza](test/dati/LICENZA-SingleStepTests.txt)
+
+Il SID diventa un 8580 con le forme d'onda combinate, la risonanza e alcune misure di [jsSID](https://github.com/og2t/jsSID) di Mihaly Horvath (Hermit), con licenza libera (WTF license): [testo](src/chip/LICENZA-jsSID.txt).

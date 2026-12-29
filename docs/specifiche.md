@@ -1,14 +1,14 @@
 # PPU ridotta: base di conoscenza
 
-Versione 0.18, esportata dal documento di lavoro il 29 dicembre 2026.
+Versione 0.19, esportata dal documento di lavoro il 29 dicembre 2026.
 
 ## In breve
 
-La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.18: i conti tornano sulla carta, e chip video, CPU, Kernal, BASIC e nastro girano in un emulatore. Mancano ancora SID e joystick.
+La PPU ridotta è un chip grafico immaginario ispirato alla S-PPU del Super Nintendo, con una sola modalità: testo 80×25 più 128 sprite. Fa parte del C24, un computer derivato da un Commodore successivo al C64, con CPU WDC 65C816, 1 MB di RAM e 64 KB di ROM, espandibile a 8 MB. È un design di massima, versione 0.19: i conti tornano sulla carta, e chip video, CPU, Kernal, BASIC, nastro e suono girano in un emulatore. Mancano ancora i joystick.
 
-I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è il resto della macchina: SID e joystick.
+I componenti devono essere d’epoca: la prima data possibile è il 1988. Il prossimo passo è il resto della macchina: joystick e paddle.
 
-## Specifiche attuali (v0.18)
+## Specifiche attuali (v0.19)
 
 Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti che usano gli stessi pixel del testo.
 
@@ -36,7 +36,7 @@ Il chip mostra 80×25 caratteri su 640×200 pixel, con 128 sprite sovrapposti ch
 
 ### Schema a blocchi
 
-*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.18)*
+*Schema: CPU e chip usano la RAM a turno, con 182 accessi ciascuno per linea (schema a blocchi del chip video · versione 0.19)*
 
 Chip\
 CPU 65C816 · scrive grafica e registri\
@@ -420,7 +420,7 @@ Il BASIC offre alle cartucce queste routine, da chiamare con `JSL`. [Un esempio 
 
 Il computer ha una porta nastro identica a quella del C64, un’uscita RGB analogica, una composita monocromatica, due SID in stereo, la tastiera e due porte joystick. Esiste in versione NTSC e PAL; dove non è indicato, i valori sono NTSC.
 
-*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.18)*
+*Schema: La RAM dipende dal chip video, tutto il resto dal bus della CPU (schema del computer · versione 0.19)*
 
 CPU 65C816 · 2,86 MHz\
 ROM interna · 64 KB: Kernal e BASIC\
@@ -517,6 +517,8 @@ Ai fini degli accessi in memoria, i bordi fanno parte di HBlank (270 pixel) e VB
 - **Chip:** due SID 8580, la versione [montata dal 1986-1987](https://c64-wiki.com/wiki/SID). Insieme danno 6 voci.
 - **Uscita:** due prese RCA, un SID per canale.
 - **Intonazione:** la stessa del C64 NTSC, quindi valgono le stesse tabelle di frequenza.
+- **Registri:** ogni SID ha i 29 del C64. Si leggono solo i due paddle, `OSC3` ed `ENV3`.
+- **Programmi del C64:** usano solo il SID 1, quindi suonano solo a sinistra. Nella pagina dell’emulatore il pulsante Mono unisce i due canali.
 - **Alimentazione:** +5 V e +9 V. I 9 V servono anche a ricavare i 6 V del motore del registratore.
 
 Anche il Commodore 65 montava [due SID 8580](https://en.wikipedia.org/wiki/Commodore_65).
@@ -618,6 +620,7 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 - Chip del 1988 e CPU rallentata a 2,86 MHz (variante 2), con accesso alternato alla RAM, come nel C64, e mappa del testo in un buffer da due righe
 - Cartuccia ROM da 64 KB a 4 MB: il Kernal ne verifica la presenza e le cede il controllo, con un design semplice
 - Porta nastro compatibile con il C64, con identiche specifiche
+- Nastro: motore acceso con la linea a 0, linguaggio macchina caricato solo in `$0400-$11FF` e `$2000-$CFFF`, seconda copia saltata se la prima è perfetta
 - Due chip SID
 - Tastiera, due joystick e versione PAL
 
@@ -640,9 +643,6 @@ In PAL i 182 turni per linea restano gli stessi, quindi testo e sprite hanno gli
 | SID in versione 8580 | Disponibile nel 1988 e alimentato a 9 V anziché 12 |
 | Joystick sulla CIA 2, separati dalla tastiera | Evita i tasti fantasma del C64, senza chip in più |
 | Divisore 29 per SID e CIA in PAL | Con 28 le note sarebbero quasi mezzo semitono più alte che nel C64 PAL |
-| Motore del registratore acceso con la linea a 0 | All’accensione le linee della CIA valgono 1, quindi il motore resta spento |
-| Linguaggio macchina da nastro solo in $0400-$11FF e $2000-$CFFF | Un nastro non può sovrascrivere stack, Kernal e BASIC |
-| LOAD salta la seconda copia se la prima è perfetta | I programmi lunghi si caricano quasi nella metà del tempo; il formato resta quello del C64 |
 
 ### Soluzioni scartate
 
@@ -765,7 +765,7 @@ L’emulatore è una pagina web scritta in TypeScript, che si apre su telefono e
 | 2. CPU e mappa della memoria (fatto) | 65C816, RAM, ROM, registri e interrupt | [Test pubblici](https://github.com/SingleStepTests/65816) istruzione per istruzione |
 | 3. Kernal minimo (fatto) | Avvio, schermo, tastiera e font nuovo | Programmi di prova in linguaggio macchina |
 | 4. BASIC 2.5 (fatto) | V2 dal [codice Microsoft](https://github.com/microsoft/BASIC-M6502) con licenza MIT, poi le 10 parole nuove | Programmi di prova e confronto dei calcoli |
-| 5. Resto della macchina (in corso) | Nastro (fatto), SID, joystick, cartuccia e PAL | Prove per singola periferica |
+| 5. Resto della macchina (in corso) | Nastro e SID (fatti), joystick, cartuccia e PAL | Prove per singola periferica |
 
 - **Tempo:** avanza una linea per volta, con 182 cicli di CPU e poi il disegno della linea. Basta perché CPU e chip non si ostacolano mai.
 - **Struttura:** il nucleo è separato dalla pagina, così i test automatici lo provano da solo.
@@ -784,12 +784,15 @@ Il passo 4 porta sul 65C816 il [BASIC per 6502 di Microsoft](https://github.com/
 
 Il passo 5 comincia dal nastro. La pagina ha un registratore con i suoi tasti, apre nastri `.tap` e programmi `.prg` del C64 e scarica quelli registrati. `LOAD` riesce anche con il nastro fino a un quarto più lento o più veloce, con velocità che oscilla dell’8%, con impulsi spostati di 45 µs e con pezzi mancanti in una delle due copie. Un nastro scritto dall’emulatore si legge anche con [c64util](https://github.com/shayanoh/c64util), da cui deriva la lettura dei file, con licenza MIT.
 
+Il suono usa il SID di [ChronoCoders/C64](https://github.com/ChronoCoders/C64), con licenza MIT, tradotto e portato dal 6581 all’8580. Le forme d’onda combinate e la risonanza vengono da [jsSID](https://github.com/og2t/jsSID), con licenza libera. In 24.000 confronti a caso con il codice di partenza, su triangolo, dente di sega e rumore, oscillatori e inviluppi coincidono sempre. Fa eccezione la discesa dell’inviluppo, corretta apposta. Il filtro va da 30 Hz a 12 kHz in modo lineare, come nella scheda tecnica. Mancano la distorsione, l’ingresso audio esterno e il suono che si ottiene scrivendo nel registro del volume.
+
 ## Questioni aperte
 
 Nessuna di queste domande blocca il passo 5 dell’emulatore, cioè il resto della macchina.
 
 - [ ] Da quale Commodore deriva l’architettura? Proposta: il C256, successore del C128 mai prodotto, per il quale [Dave Haynie sperava di usare il 65816](https://dfarq.homeip.net/65c816-cpu-the-chip-in-the-apple-iigs-snes-and-more/).
 - [ ] Serve un’unità a dischi? Sulla CIA 2 restano 3 linee libere, ma il bus seriale del C64 [ne usa 5](https://www.commodore.ca/manuals/funet/cbm/schematics/computers/c64/manual-html/Page_13.html): ATN in uscita, CLK e DATA sia in uscita sia in ingresso.
+- [ ] I programmi del C64 devono suonare anche a destra? Proposta: se è collegata solo la presa sinistra, da lì esce la somma dei due SID. Serve una presa con interruttore.
 - [ ] Il chip deve fare anche da DMA nel VBlank? Gli restano almeno 10.650 accessi liberi per quadro, circa 21 KB copiati da RAM a RAM. La CPU da sola impiega quasi 10 quadri per copiare 64 KB.
 - [ ] I 2 bit liberi della cella servono ad arrivare a 1.024 caratteri?
 - [ ] Vanno bene i dettagli delle estensioni su cartuccia: tabella delle parole, prefisso `$FE` e le 15 routine offerte dal BASIC?
@@ -818,6 +821,7 @@ Il periodo di progettazione, tra il 1986 e il 1988, è una stima. [NamuWiki](htt
 
 | Versione | Data | Contenuto |
 | --- | --- | --- |
+| 0.19 | 29 dicembre 2026 | Due SID 8580 nell’emulatore, con audio stereo. Confermate le tre scelte sul nastro: motore, indirizzi del linguaggio macchina, seconda copia |
 | 0.18 | 29 dicembre 2026 | Nastro nell’emulatore: 12 routine del Kernal, LOAD, SAVE e file di dati, correzione degli errori, motore. Confermati banco $0F per il BASIC, SYS con RTL ed ELSE legato all’IF più vicino |
 | 0.17 | 29 dicembre 2026 | BASIC 2.5 nell’emulatore: misure di spazio e velocità, uso della memoria, routine per le cartucce. Confermate minuscole con SHIFT e 8 tinte per il testo |
 | 0.16 | 29 dicembre 2026 | Kernal minimo nell’emulatore: routine, vettori, uso della memoria, codici dei caratteri e tastiera. Font da 1 KB in ROM |

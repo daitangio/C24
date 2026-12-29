@@ -16,6 +16,7 @@ for (const [da, a] of [
   ['LICENSE', 'dist/LICENSE.txt'],
   ['src/cpu/LICENZA-nes-emu.txt', 'dist/js/cpu/LICENZA-nes-emu.txt'],
   ['src/chip/LICENZA-ChronoCoders-C64.txt', 'dist/js/chip/LICENZA-ChronoCoders-C64.txt'],
+  ['src/chip/LICENZA-jsSID.txt', 'dist/js/chip/LICENZA-jsSID.txt'],
   ['src/macchina/LICENZA-c64util.txt', 'dist/js/macchina/LICENZA-c64util.txt'],
   ['rom/LICENZA-Microsoft-BASIC.txt', 'dist/js/rom/LICENZA-Microsoft-BASIC.txt'],
 ]) cpSync(radice + da, radice + a);

@@ -8,7 +8,9 @@ import { SCENE, eseguiScena, type Animazione, type Scena } from '../demo/scene.t
 import { C24 } from '../macchina/c24.ts';
 import { combinazione, daListato, posizione } from '../macchina/tastiera.ts';
 import { ROM } from '../rom/rom.ts';
+import { ESEMPI } from '../demo/esempi.ts';
 import { creaPannello } from './pannello-nastro.ts';
+import { creaSuono } from './suono.ts';
 
 function id<T extends HTMLElement = HTMLElement>(nome: string): T {
   const elemento = document.getElementById(nome);
@@ -37,15 +39,13 @@ const BASIC: Accensione = {
   id: 'basic',
   nome: 'Programma BASIC',
   testo: 'La pagina scrive un programma, più in fretta del normale, e lo avvia. RUN/STOP lo ferma; poi LIST lo mostra e puoi cambiarlo.',
-  comando: `10 REM UN'ONDA COLORATA
-20 C$=CHR$(28)+CHR$(158)+CHR$(30)+CHR$(159)+CHR$(31)+CHR$(156)
-30 PRINT CHR$(147);
-40 DO
-50 A=A+.25:C=C+1:IF C>LEN(C$) THEN C=1
-60 PRINT TAB(35+30*SIN(A));MID$(C$,C,1);CHR$(18);"   ";CHR$(146);"C24";CHR$(18);"   "
-70 LOOP
-RUN
-`,
+  comando: `${ESEMPI.ONDA.listato}\nRUN\n`,
+};
+const MUSICA: Accensione = {
+  id: 'musica',
+  nome: 'Musica',
+  testo: 'Un canone a quattro voci in BASIC: due sul SID 1, a sinistra, e due sul SID 2, a destra. RUN/STOP lo ferma; RUN/STOP con RESTORE spegne anche le note.',
+  comando: `${ESEMPI.CANONE.listato}\nRUN\n`,
 };
 const DEMO: Accensione = {
   id: 'demo',
@@ -53,7 +53,7 @@ const DEMO: Accensione = {
   testo: 'Un programma in ROM, avviato con SYS $804400. A ogni linea un interrupt cambia il colore del cielo; a ogni quadro il programma sposta 128 sprite. RUN/STOP torna al BASIC.',
   comando: 'SYS $804400\n',
 };
-const ACCENSIONI = [COMPUTER, BASIC, DEMO];
+const ACCENSIONI = [COMPUTER, BASIC, MUSICA, DEMO];
 
 // Le scene in TypeScript usano solo il chip video, le altre tutta la macchina. In
 // entrambi i casi la pagina guarda "ppu".
@@ -320,6 +320,16 @@ id('pal').onclick = () => {
   scegli(attuale);
 };
 
+const suono = creaSuono();
+id('suono').onclick = () => {
+  suono.acceso = !suono.acceso;
+  id('suono').setAttribute('aria-pressed', String(suono.acceso));
+};
+id('mono').onclick = () => {
+  suono.mono = !suono.mono;
+  id('mono').setAttribute('aria-pressed', String(suono.mono));
+};
+
 const corri = id<HTMLInputElement>('corri');
 function deveCorrere({ tastiera, registratore }: C24): boolean {
   return tastiera.arretrate > 8 || (corri.checked && registratore.gira);
@@ -335,9 +345,12 @@ function ciclo(adesso: number): void {
   resto = Math.min(resto + adesso - ultimo, durata * 3);
   ultimo = adesso;
   if (fermo) { resto = 0; return; }
-  let nuovi = 0;
-  while (resto >= durata - 1) { avanza(); resto -= durata; nuovi++; }
-  if (!nuovi) return;
+  if (resto < durata - 1) return;
+  // Quando il computer corre l'audio tace: sarebbe troppo acuto.
+  const voci = computer && !deveCorrere(computer) ? computer.sid : null;
+  if (computer) suono.prepara(computer.sid, voci !== null);
+  while (resto >= durata - 1) { avanza(); resto -= durata; }
+  if (voci) suono.invia(voci);
   // Chi aspetta il nastro, o un testo lungo da battere, non deve aspettare il tempo vero:
   // il computer corre. Il chip disegna solo l'ultimo quadro.
   const inizio = performance.now();
