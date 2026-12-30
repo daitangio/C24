@@ -9,6 +9,7 @@ import { C24 } from '../machine/c24.ts';
 import { combination, fromListing, position } from '../machine/keyboard.ts';
 import { ROM } from '../rom/rom.ts';
 import { EXAMPLES } from '../demo/examples.ts';
+import { createControllerPanel } from './controller-panel.ts';
 import { createPanel } from './tape-panel.ts';
 import { createSound } from './sound.ts';
 
@@ -53,7 +54,13 @@ const DEMO: Startup = {
   text: 'A program in ROM, started with SYS $804400. On every line an interrupt changes the color of the sky; on every frame the program moves 128 sprites. RUN/STOP returns to BASIC.',
   command: 'SYS $804400\n',
 };
-const STARTUPS = [COMPUTER, BASIC, MUSIC, DEMO];
+const GAME: Startup = {
+  id: 'game',
+  name: 'Game',
+  text: 'Wall, written in BASIC: hit the ball back with the bat. Fire starts the game. Try connecting a paddle in place of the joystick.',
+  command: `${EXAMPLES.WALL.listing}\nRUN\n`,
+};
+const STARTUPS = [COMPUTER, BASIC, GAME, MUSIC, DEMO];
 
 // The TypeScript scenes use only the video chip, the others the whole machine. In both cases
 // the page looks at "ppu".
@@ -108,6 +115,7 @@ function drawMeter(): void {
 
 function show(): void {
   screen.putImageData(frame, 0, 0);
+  controllers.show(computer);
   drawMeter();
 }
 
@@ -124,8 +132,10 @@ function showNumbers(): void {
 function advance(): void {
   const control = ppu.reg[0];
   if (control & 1) ppu.write(0, spritesOn ? control | 2 : control & ~2);
-  if (computer) cpuLoad = computer.runFrame();
-  else if (animation) runScene(machine, animation, time++);
+  if (computer) {
+    controllers.update(computer);
+    cpuLoad = computer.runFrame();
+  } else if (animation) runScene(machine, animation, time++);
 }
 
 function choose(scene: Startup | Scene): void {
@@ -146,6 +156,7 @@ function choose(scene: Startup | Scene): void {
   id('description').textContent = scene.text;
   id('special-keys').hidden = keyInput.disabled = !computer;
   tape.attach(computer);
+  if (scene === GAME) controllers.choose('JOYSTICK', 1);
   for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.id === scene.id));
   // The computer must run to respond to the keyboard, the scenes do not.
   setPaused(reducedMotion.matches && scene !== COMPUTER);
@@ -209,7 +220,7 @@ function typeText(text: string): void {
   }
 }
 
-keyInput.addEventListener('keydown', (e) => {
+function keyPressed(e: KeyboardEvent): void {
   if (!computer || e.isComposing) return;
   // AltGr types normal characters; the other combinations belong to the browser.
   if ((e.ctrlKey || e.metaKey) && !e.getModifierState('AltGraph')) return;
@@ -220,9 +231,12 @@ keyInput.addEventListener('keydown', (e) => {
   if (pressed && !e.repeat) {
     computer.keyboard.press(e.code || e.key, e.key === 'Home' && e.shiftKey ? [SHIFT, ...pressed] : withModifier(pressed));
   }
-});
-keyInput.addEventListener('keyup', (e) => computer?.keyboard.release(e.code || e.key));
-keyInput.addEventListener('blur', () => computer?.keyboard.releaseAll());
+}
+const keyReleased = (e: KeyboardEvent): void => computer?.keyboard.release(e.code || e.key);
+const releaseKeys = (): void => computer?.keyboard.releaseAll();
+keyInput.addEventListener('keydown', keyPressed);
+keyInput.addEventListener('keyup', keyReleased);
+keyInput.addEventListener('blur', releaseKeys);
 keyInput.addEventListener('paste', (e) => {
   e.preventDefault();
   typeText(fromListing((e.clipboardData?.getData('text') ?? '').replaceAll('\r\n', '\n')));
@@ -291,6 +305,7 @@ id('special-keys').append(...SPECIAL_KEYS.map(([name, label, press, key]) => {
   return b;
 }));
 
+const controllers = createControllerPanel(id, { press: keyPressed, release: keyReleased, releaseAll: releaseKeys });
 const tape = createPanel(id('recorder'), (listing) => typeText(fromListing(listing.replaceAll('\r\n', '\n'))));
 
 // ---- Page controls ----------------------------------------------------------
@@ -302,6 +317,10 @@ const buttons = [...STARTUPS, ...SCENES].map((s) => {
   b.onclick = () => {
     choose(s);
     if (s === COMPUTER) keyInput.focus({ preventScroll: true });
+    if (s === GAME) {
+      id('stick').focus({ preventScroll: true });
+      id('screen').scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    }
   };
   return b;
 });

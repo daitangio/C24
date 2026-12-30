@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Terminal } from '../tools/basic.ts';
 import { BASIC_MEMORY } from '../src/rom/basic.ts';
+import { JOY } from '../src/machine/ports.ts';
 import { position } from '../src/machine/keyboard.ts';
 
 const { PROGRAM } = BASIC_MEMORY;
@@ -180,6 +181,18 @@ test('PEEK, POKE, WAIT and SYS with 24-bit addresses', () => {
   assert.equal(output('POKE 0,256'), '?ILLEGAL QUANTITY ERROR');
   assert.equal(output('PRINT PEEK(-1)'), '?ILLEGAL QUANTITY ERROR');
   assert.equal(output('PRINT PEEK(16777216)'), '?ILLEGAL QUANTITY ERROR');
+});
+
+test('joysticks and paddles are read with PEEK, even while the Kernal reads the keyboard', () => {
+  const t = new Terminal();
+  const reading = () => output('PRINT PEEK($DD01);PEEK($DD00) AND 248;PEEK($D419);PEEK($D43A)', t);
+  assert.equal(reading(), ' 255  248  255  255 ', 'empty ports');
+  t.m.ports[0].pressed = JOY.LEFT | JOY.FIRE;
+  t.m.ports[1].pressed = JOY.UP;
+  t.m.ports[0].paddle[0] = 100;
+  t.m.ports[1].paddle[1] = 7;
+  assert.equal(reading(), ' 235  240  100  7 ');
+  assert.equal(run('10 T=TI\n20 IF TI<T+10 THEN 20\n30 GET A$:PRINT LEN(A$)', t), ' 0 ', 'no ghost keys');
 });
 
 test('hexadecimal numbers', () => {

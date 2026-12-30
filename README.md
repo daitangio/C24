@@ -25,13 +25,16 @@ The specification is at version 0.20. The emulator grows one step at a time:
 - [x] BASIC 2.5
 - [x] Tape recorder, with `LOAD`, `SAVE` and data files
 - [x] Two SID 8580, with stereo audio
-- [ ] Joysticks, cartridge and complete PAL
+- [x] Joysticks and paddles, also with a gamepad or from a phone
+- [ ] Cartridge and complete PAL
 
 BASIC 2.5 is V2 with `DO`/`LOOP`, `ELSE`, `BEGIN`/`BEND`, hexadecimal numbers, `RENUMBER` and keywords added by cartridges. `SYS $804400` starts a machine language demo.
 
 The tape uses the same format as the C64: the page opens `.tap` and `.prg` files and downloads the recorded ones. `LOAD` corrects a damaged byte with the second copy that `SAVE` always writes. The devices are 0 keyboard, 1 tape and 3 screen; the others answer `?DEVICE NOT PRESENT ERROR`.
 
 SID 1 is at `$D400`, as on the C64, and plays on the left; SID 2 is at `$D420` and plays on the right. From BASIC they are controlled with `POKE`: [examples/canon.bas](examples/canon.bas) makes four voices sing.
+
+The two ports for joysticks and paddles are read with `PEEK`: `$DD01` (bits 0-4) for port 1 and `$DD00` (bits 3-7) for port 2, where a closed contact clears its bit; `$D419-$D41A` and `$D439-$D43A` for the paddles. [examples/wall.bas](examples/wall.bas) is a game that uses either one. On the page the stick moves with a finger, the mouse, the arrows and space, or a gamepad.
 
 ## Trying it
 
@@ -67,10 +70,10 @@ The 264 differences that remain are all in emulation mode, with `(dp,X)` address
 - `docs/specifications.md`: the complete specification
 - `src/cpu/`: the 65C816 CPU
 - `src/chip/`: the video chip, one line at a time, the writing of its formats, the CIA and the SID
-- `src/machine/`: the computer, that is, bus, memory, interrupts, keyboard and recorder, and the tape files
+- `src/machine/`: the computer, that is, bus, memory, interrupts, keyboard, joystick ports and recorder, and the tape files
 - `src/rom/`: the font, the public part of Kernal and BASIC, the assembled ROM
 - `src/demo/`: the test scenes of the video chip and the programs of the example tape
-- `src/page/`: the page, with the audio output and the recorder panel
+- `src/page/`: the page, with the audio output and the recorder and joystick panels
 - `rom/`: the assembly sources
   - `kernal.s`: the Kernal, which includes `file.s` (channels and files) and `tape.s` (recorder)
   - `basic.s`: the interpreter, which includes `basic-data.s` (memory and tables), `additions.s` (the new parts of 2.5) and `floats.s` (floating point numbers)
@@ -78,7 +81,7 @@ The 264 differences that remain are all in emulation mode, with `(dp,X)` address
   - `example.s`: a cartridge that adds four keywords to BASIC, to be used as a template
 - `examples/`: BASIC programs
 - `tools/`: building the page and the ROM, example tape, local server, BASIC in the terminal, complete CPU check
-- `test/`: the tests. Those of `basic`, `kernal`, `tape`, `c24` and `scenes` use the whole computer, the others one component at a time
+- `test/`: the tests. Those of `basic`, `kernal`, `tape`, `c24`, `examples` and `scenes` use the whole computer, the others one component at a time
 - `dist/`: the built page, not included in the repository
 
 Whoever changes the code, person or agent, finds the rules in [AGENTS.md](AGENTS.md).

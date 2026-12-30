@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { C24, type Options } from '../src/machine/c24.ts';
+import { JOY } from '../src/machine/ports.ts';
 
 // Minimal ROM: program at address $00:E000, native interrupt at $00:F000.
 function machine(program: number[], { interrupt = [0x40], ...other }: Partial<Options> & { interrupt?: number[] } = {}) {
@@ -186,4 +187,54 @@ test('cartridges and ROMs of the wrong size are rejected', () => {
   for (const size of [0x10000, 0x400000]) m.insert(new Uint8Array(size).fill(9));
   assert.equal(m.read(0x7fffff), 9);
   assert.throws(() => new C24({ rom: new Uint8Array(0x8000) }), /64 KB/);
+});
+
+test('joystick: each contact pulls its line of CIA 2 low', () => {
+  const m = machine([STP]);
+  const [first, second] = m.ports;
+  // Port 1 on PB0-PB4, port 2 on PA3-PA7, in the order up, down, left, right, fire.
+  const lines = () => [m.read(0xdd01), m.read(0xdd00) & 0xf8];
+  assert.deepEqual(lines(), [0xff, 0xf8], 'at rest the lines are high');
+  [JOY.UP, JOY.DOWN, JOY.LEFT, JOY.RIGHT, JOY.FIRE].forEach((contact, bit) => {
+    first.pressed = contact;
+    assert.deepEqual(lines(), [0xff - (1 << bit), 0xf8], `port 1, bit ${bit}`);
+    first.pressed = 0;
+    second.pressed = contact;
+    assert.deepEqual(lines(), [0xff, 0xf8 - (8 << bit)], `port 2, bit ${bit}`);
+    second.pressed = 0;
+  });
+  first.pressed = JOY.UP | JOY.RIGHT | JOY.FIRE;
+  assert.equal(m.read(0xdd01), 0xff - 0x19, 'diagonally with fire');
+  // As in the C64, the contact to ground wins even over an output line.
+  m.write(0xdd03, 0xff);
+  m.write(0xdd01, 0xff);
+  assert.equal(m.read(0xdd01), 0xff - 0x19, 'with port B as an output');
+});
+
+test('joysticks, keyboard and tape do not disturb each other', () => {
+  const m = machine([STP]);
+  m.write(0xdc02, 0xff); // like the Kernal: keyboard columns as outputs
+  m.write(0xdc00, 0x00); // all low
+  m.write(0xdd02, 0x05); // tape: write and motor as outputs
+  m.write(0xdd00, 0x00);
+  m.recorder.press('PLAY');
+  for (const port of m.ports) port.pressed = 0x1f;
+  assert.equal(m.read(0xdc01), 0xff, 'no ghost keys');
+  assert.equal(m.recorder.turning, true);
+  assert.equal(m.read(0xdd00), 0x00, 'the tape lines keep their value');
+  m.recorder.stop();
+  assert.equal(m.read(0xdd00), 0x02);
+  m.write(0xdd00, 0x04);
+  assert.equal(m.recorder.turning, false);
+});
+
+test('paddle: port 1 is read from SID 1, port 2 from SID 2', () => {
+  const m = machine([STP]);
+  const pot = () => [0xd419, 0xd41a, 0xd439, 0xd43a].map((address) => m.read(address));
+  assert.deepEqual(pot(), [255, 255, 255, 255], 'without paddles');
+  m.ports[0].paddle[0] = 10;
+  m.ports[0].paddle[1] = 20;
+  m.ports[1].paddle[0] = 30;
+  m.ports[1].paddle[1] = 40;
+  assert.deepEqual(pot(), [10, 20, 30, 40]);
 });

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <title>C24 Emulator</title>
 <meta name="viewport" content="width=device-width">
-<meta name="description" content="Emulator of the C24, an imaginary computer from 1988. With BASIC 2.5, sound and tape recorder.">
+<meta name="description" content="Emulator of the C24, an imaginary computer from 1988. With BASIC 2.5, sound, joysticks and tape recorder.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Michroma&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <h1>C24</h1>
-  <p>Emulator, with BASIC, sound and tape</p>
+  <p>Emulator, with BASIC, sound, joysticks and tape</p>
 </header>
 
 <main>
@@ -23,7 +23,24 @@
     <canvas id="meter" role="img" aria-label="Memory accesses used in each visible line"></canvas>
   </div>
 
+  <div class="controller" id="controller" hidden>
+    <div class="stick" id="stick" role="application" tabindex="0"><span></span></div>
+    <div class="fires">
+      <button id="fire" type="button"></button>
+      <button id="fire-y" type="button" aria-label="Button of paddle Y">Y</button>
+    </div>
+  </div>
+
   <div class="special-keys" id="special-keys" role="group" aria-label="C24 special keys"></div>
+
+  <section class="ports" id="ports" aria-labelledby="ports-title">
+    <h2 id="ports-title">Joysticks and paddles</h2>
+    <div class="choices">
+      <div role="group" aria-label="What to connect" id="controller-kind"></div>
+      <div role="group" aria-label="To which port" id="controller-port"></div>
+    </div>
+    <p id="reading"></p>
+  </section>
 
   <section class="recorder" id="recorder" aria-labelledby="tape-title">
     <div class="door">
@@ -88,6 +105,23 @@
   </section>
 
   <section>
+    <h2>Playing</h2>
+    <p>Connect a joystick or a pair of paddles: the stick and the buttons appear below the screen. Use them with a finger, with the mouse or with the arrows and space. To type, tap the screen; to go back to playing, tap the stick. A gamepad works too; a second one goes to the other port.</p>
+    <p>The two ports are like those of the C64, but they are read from CIA 2 and do not disturb the keyboard. A closed contact clears its bit.</p>
+    <table>
+      <thead><tr><th></th><th>Port 1</th><th>Port 2</th></tr></thead>
+      <tbody>
+        <tr><th>Joystick</th><td>PEEK($DD01)</td><td>PEEK($DD00)</td></tr>
+        <tr><th>Up, down</th><td>1, 2</td><td>8, 16</td></tr>
+        <tr><th>Left, right</th><td>4, 8</td><td>32, 64</td></tr>
+        <tr><th>Fire</th><td>16</td><td>128</td></tr>
+        <tr><th>Paddle X, Y</th><td>PEEK($D419), PEEK($D41A)</td><td>PEEK($D439), PEEK($D43A)</td></tr>
+      </tbody>
+    </table>
+    <p>A paddle reads from 0 to 255, and 255 when it is not connected. The paddle buttons use the left line for X and the right line for Y.</p>
+  </section>
+
+  <section>
     <h2>Saving and loading</h2>
     <p>Type SAVE "NAME", then press Rec when the C24 asks for it. To load, rewind, type LOAD and press Play. The recorder keys move the tape only if the motor is on, as in the C64. The tape stays in this browser even when you close the page.</p>
     <p>With Open a file you can insert a C64 tape (.tap), a program (.prg) or a listing. Download the tape prepares a ZIP with the tape and its programs.</p>
@@ -102,7 +136,7 @@
       <li class="characters"><b>80</b> characters</li>
       <li class="sprite"><b>up to 92</b> sprites</li>
     </ul>
-    <p>The first four scenes use the whole computer: the emulated 65C816 CPU runs the ROM. The others are tests of the video chip written in TypeScript, without a CPU. <a href="https://github.com/daitangio/C24">Code and specification on GitHub</a></p>
+    <p>The first five scenes use the whole computer: the emulated 65C816 CPU runs the ROM. The others are tests of the video chip written in TypeScript, without a CPU. <a href="https://github.com/daitangio/C24">Code and specification on GitHub</a></p>
   </section>
 </main>
 <script type="module" src="js/page/main.js"></script>

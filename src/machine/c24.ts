@@ -9,6 +9,7 @@ import { PPU } from '../chip/ppu.ts';
 import { Cia, CIA } from '../chip/cia.ts';
 import { Sid } from '../chip/sid.ts';
 import { ACCESSES_PER_LINE, type Standard } from '../chip/parameters.ts';
+import { portLines, type Port } from './ports.ts';
 import { Recorder } from './recorder.ts';
 import { Keyboard } from './keyboard.ts';
 
@@ -34,6 +35,7 @@ export class C24 {
   readonly cpu: Cpu65816;
   readonly keyboard = new Keyboard();
   readonly recorder: Recorder;
+  readonly ports: readonly [Port, Port];
   readonly cia1: Cia;
   readonly cia2: Cia;
   // The first plays on the left, the second on the right.
@@ -62,8 +64,10 @@ export class C24 {
     this.slowPeriod = SLOW_PERIODS[standard];
     const frequency = CRYSTAL[standard] / this.slowPeriod;
     this.cia1 = new Cia(frequency, this.keyboard.pins);
-    this.cia2 = new Cia(frequency, (a, b) => [this.recorder.keyDown ? a & ~TAPE.KEY : a, b]);
     this.sid = [new Sid(frequency), new Sid(frequency)];
+    this.ports = [{ pressed: 0, paddle: this.sid[0].paddle }, { pressed: 0, paddle: this.sid[1].paddle }];
+    const contacts = portLines(this.ports);
+    this.cia2 = new Cia(frequency, (a, b) => contacts(this.recorder.keyDown ? a & ~TAPE.KEY : a, b));
     this.recorder = new Recorder(frequency, () => this.cia1.flagEdge());
     this.cpu = new Cpu65816({
       read: (address) => this.read(address),
