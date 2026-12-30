@@ -1,157 +1,157 @@
-; File e canali: a ogni file corrisponde un dispositivo. Incluso da kernal.s.
+; Files and channels: each file corresponds to a device. Included by kernal.s.
 ;
-; I dispositivi sono 0 tastiera, 1 nastro e 3 schermo. In caso di errore le voci tornano
-; con C = 1 e il numero dell'errore in A, lo stesso dei messaggi del BASIC; 0 vuol dire che
-; si è premuto STOP.
+; The devices are 0 keyboard, 1 tape and 3 screen. In case of error the entries return with
+; C = 1 and the error number in A, the same as in the BASIC messages; 0 means that STOP was
+; pressed.
 
-f_sec         = $0330           ; MAX_FILE byte, dopo i vettori
+f_secondary         = $0330     ; MAX_FILES bytes, after the vectors
 
-E_TROPPI      = 1
-E_APERTO      = 2
-E_NON_APERTO  = 3
-E_NON_TROVATO = 4
-E_NON_C_E     = 5
-E_NON_INGRESSO = 6
-E_NON_USCITA  = 7
-E_DISPOSITIVO = 9
-E_QUANTITA    = 14
-E_MEMORIA     = 16
+E_TOO_MANY      = 1
+E_OPEN      = 2
+E_NOT_OPEN  = 3
+E_NOT_FOUND = 4
+E_NOT_PRESENT     = 5
+E_NOT_INPUT = 6
+E_NOT_OUTPUT  = 7
+E_DEVICE = 9
+E_QUANTITY    = 14
+E_MEMORY     = 16
 
-ST_CORTO      = 4               ; bit di READST
-ST_LUNGO      = 8
-ST_LETTURA    = 16
-ST_SOMMA      = 32
-ST_FINE       = 64
+ST_SHORT      = 4               ; bits of READST
+ST_LONG      = 8
+ST_READ    = 16
+ST_CHECKSUM      = 32
+ST_END       = 64
 
         .a16
         .i16
-uscita_ok:
+leave_ok:
         lda     S_P,s
         and     #$FFFE
         sta     S_P,s
-        jmp     uscita
-uscita_errore:
+        jmp     leave
+leave_error:
         sta     S_A,s
         lda     S_P,s
         ora     #$0001
         sta     S_P,s
-        jmp     uscita
+        jmp     leave
 
-; SETLFS: file A, dispositivo X, indirizzo secondario Y.
+; SETLFS: file A, device X, secondary address Y.
 k_setlfs:
-        entra
+        enter
         and     #$00FF
         sta     lfs_file
         txa
         and     #$00FF
-        sta     lfs_disp
+        sta     lfs_device
         tya
         and     #$00FF
         sta     lfs_sec
-        jmp     uscita
+        jmp     leave
 
-; SETNAM: nome di A caratteri all'indirizzo X del banco Y.
+; SETNAM: name of A characters at address X of bank Y.
 k_setnam:
-        entra
+        enter
         and     #$00FF
-        sta     nome_l
-        stx     nome
-        sty     nome + 2
-        jmp     uscita
+        sta     name_len
+        stx     name
+        sty     name + 2
+        jmp     leave
 
-; SETMSG: A = 0 toglie i messaggi, tranne quelli che chiedono di premere un tasto.
+; SETMSG: A = 0 removes the messages, except those that ask to press a key.
 k_setmsg:
-        entra
+        enter
         and     #$00FF
-        sta     messaggi
-        jmp     uscita
+        sta     messages
+        jmp     leave
 
-; READST: stato dell'ultima lettura o scrittura.
+; READST: status of the last read or write.
 k_readst:
-        entra
-        lda     stato
+        enter
+        lda     status
         sta     S_A,s
-        jmp     uscita
+        jmp     leave
 
-; Cerca il file A. C = 1 se è aperto, e X è il suo posto.
-cerca_file:
+; Looks for file A. C = 1 if it is open, and X is its slot.
+find_file:
         and     #$00FF
         sta     tmp
-        ldx     n_file
-@uno:   dex
+        ldx     n_files
+@loop:  dex
         bmi     @no
-        lda     f_numeri,x
+        lda     f_numbers,x
         and     #$00FF
         cmp     tmp
-        bne     @uno
+        bne     @loop
         sec
         rts
 @no:    clc
         rts
 
-; OPEN: apre il file di SETLFS e SETNAM.
+; OPEN: opens the file of SETLFS and SETNAM.
 k_open:
-        entra
+        enter
         lda     lfs_file
         bne     :+
-        lda     #E_NON_INGRESSO         ; il file 0 non esiste
-        bra     @errore
-:       jsr     cerca_file
-        lda     #E_APERTO
-        bcs     @errore
-        ldx     n_file
-        cpx     #MAX_FILE
-        lda     #E_TROPPI
-        bcs     @errore
-        stz     stato
-        lda     lfs_disp
-        beq     @segna
+        lda     #E_NOT_INPUT            ; file 0 does not exist
+        bra     @error
+:       jsr     find_file
+        lda     #E_OPEN
+        bcs     @error
+        ldx     n_files
+        cpx     #MAX_FILES
+        lda     #E_TOO_MANY
+        bcs     @error
+        stz     status
+        lda     lfs_device
+        beq     @mark
         cmp     #3
-        beq     @segna
+        beq     @mark
         cmp     #1
-        beq     @nastro
-        lda     #E_NON_C_E
-@errore:
-        jmp     uscita_errore
-@nastro:
-        jsr     apri_nastro
-        bcs     @errore
-@segna: ldx     n_file
+        beq     @tape
+        lda     #E_NOT_PRESENT
+@error:
+        jmp     leave_error
+@tape:
+        jsr     open_tape
+        bcs     @error
+@mark:  ldx     n_files
         sep     #$20
         .a8
         lda     lfs_file
-        sta     f_numeri,x
-        lda     lfs_disp
-        sta     f_disp,x
+        sta     f_numbers,x
+        lda     lfs_device
+        sta     f_devices,x
         lda     lfs_sec
-        sta     a:f_sec,x
+        sta     a:f_secondary,x
         rep     #$20
         .a16
-        inc     n_file
-        jmp     uscita_ok
+        inc     n_files
+        jmp     leave_ok
 
-; CLOSE: chiude il file A. Non è un errore se non è aperto.
+; CLOSE: closes file A. It is not an error if it is not open.
 k_close:
-        entra
-        jsr     cerca_file
-        bcc     @fatto
-        lda     f_disp,x
+        enter
+        jsr     find_file
+        bcc     @done
+        lda     f_devices,x
         and     #$00FF
         pha
-        lda     a:f_sec,x
+        lda     a:f_secondary,x
         and     #$00FF
         pha
-        dec     n_file
+        dec     n_files
         sep     #$20
         .a8
-:       cpx     n_file                  ; gli altri scalano di un posto
+:       cpx     n_files                 ; the others shift by one slot
         beq     :+
-        lda     f_numeri + 1,x
-        sta     f_numeri,x
-        lda     f_disp + 1,x
-        sta     f_disp,x
-        lda     a:f_sec + 1,x
-        sta     a:f_sec,x
+        lda     f_numbers + 1,x
+        sta     f_numbers,x
+        lda     f_devices + 1,x
+        sta     f_devices,x
+        lda     a:f_secondary + 1,x
+        sta     a:f_secondary,x
         inx
         bra     :-
 :       rep     #$20
@@ -159,70 +159,70 @@ k_close:
         ply
         pla
         cmp     #1
-        bne     @fatto
+        bne     @done
         tya
-        jsr     chiudi_nastro
-        bcs     @errore
-@fatto: jmp     uscita_ok
-@errore:
-        jmp     uscita_errore
+        jsr     close_tape
+        bcs     @error
+@done:  jmp     leave_ok
+@error:
+        jmp     leave_error
 
-; CHKIN e CHKOUT: CHRIN e GETIN leggono dal file X, CHROUT scrive nel file X.
+; CHKIN and CHKOUT: CHRIN and GETIN read from file X, CHROUT writes to file X.
 k_chkin:
-        entra
-        jsr     canale
-        bcs     @errore
+        enter
+        jsr     channel
+        bcs     @error
         cpx     #1
         bne     :+
         cpy     #0
         beq     :+
-        lda     #E_NON_INGRESSO
-        bra     @errore
-:       stx     da_disp
-        jmp     uscita_ok
-@errore:
-        jmp     uscita_errore
+        lda     #E_NOT_INPUT
+        bra     @error
+:       stx     in_device
+        jmp     leave_ok
+@error:
+        jmp     leave_error
 k_chkout:
-        entra
-        jsr     canale
-        bcs     @errore
-        lda     #E_NON_USCITA
+        enter
+        jsr     channel
+        bcs     @error
+        lda     #E_NOT_OUTPUT
         cpx     #0
-        beq     @errore
+        beq     @error
         cpx     #1
         bne     :+
         cpy     #0
-        beq     @errore
-:       stx     a_disp
-        jmp     uscita_ok
-@errore:
-        jmp     uscita_errore
+        beq     @error
+:       stx     out_device
+        jmp     leave_ok
+@error:
+        jmp     leave_error
 
-canale:                                 ; X = dispositivo e Y = indirizzo secondario del file X
+channel:                                ; X = device and Y = secondary address of file X
         txa
-        jsr     cerca_file
+        jsr     find_file
         bcc     @no
-        lda     a:f_sec,x
+        lda     a:f_secondary,x
         and     #$00FF
         tay
-        lda     f_disp,x
+        lda     f_devices,x
         and     #$00FF
         tax
         clc
         rts
-@no:    lda     #E_NON_APERTO
+@no:    lda     #E_NOT_OPEN
         sec
         rts
 
-; CLRCHN: di nuovo tastiera e schermo. CLALL: anche tutti i file chiusi, senza finirli.
+; CLRCHN: back to keyboard and screen. CLALL: also all files closed, without finishing them.
 k_clall:
-        entra
-        stz     n_file
+        enter
+        stz     n_files
         bra     :+
 k_clrchn:
-        entra
-:       stz     da_disp
-        stz     a_disp
-        jmp     uscita
+        enter
+:       stz     in_device
+        stz     out_device
+        jmp     leave
 
-        .include "nastro.s"
+        .include "tape.s"

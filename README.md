@@ -1,96 +1,96 @@
 # C24
 
-Un computer immaginario del 1988, derivato da un Commodore successivo al C64. Il suo chip video, la PPU ridotta, si ispira alla S-PPU del Super Nintendo. Questo repository contiene le specifiche e, un passo alla volta, l'emulatore.
+An imaginary computer from 1988, derived from a Commodore later than the C64. Its video chip, the Reduced PPU, is inspired by the S-PPU of the Super Nintendo. This repository contains the specification and, one step at a time, the emulator.
 
-## La macchina in breve
+## The machine in brief
 
-| Voce | Valore |
+| Item | Value |
 | --- | --- |
-| CPU | WDC 65C816 a 2,86 MHz |
-| Memoria | 1 MB di RAM condivisa con il chip video, 64 KB di ROM |
-| Testo | 80×25 celle da 8×8 pixel, caratteri programmabili |
-| Sprite | 128, da 8×8 o 32×32, al massimo 32 per linea |
+| CPU | WDC 65C816 at 2.86 MHz |
+| Memory | 1 MB of RAM shared with the video chip, 64 KB of ROM |
+| Text | 80×25 cells of 8×8 pixels, programmable characters |
+| Sprites | 128, of 8×8 or 32×32, at most 32 per line |
 | Audio | 2 SID 8580 in stereo |
-| Software | Kernal e BASIC 2.5, compatibile con il BASIC V2 del C64 |
+| Software | Kernal and BASIC 2.5, compatible with the BASIC V2 of the C64 |
 
-Tutti i dettagli sono in [docs/specifiche.md](docs/specifiche.md).
+All the details are in [docs/specifications.md](docs/specifications.md).
 
-## Stato
+## Status
 
-Le specifiche sono alla versione 0.20. L'emulatore cresce un passo alla volta:
+The specification is at version 0.20. The emulator grows one step at a time:
 
-- [x] Chip video: testo, sprite e conteggio degli accessi in memoria
-- [x] CPU 65C816, mappa della memoria e interrupt
-- [x] Kernal minimo: avvio, schermo, tastiera, orologio
+- [x] Video chip: text, sprites and counting of memory accesses
+- [x] 65C816 CPU, memory map and interrupts
+- [x] Minimal Kernal: startup, screen, keyboard, clock
 - [x] BASIC 2.5
-- [x] Registratore a nastro, con `LOAD`, `SAVE` e file di dati
-- [x] Due SID 8580, con audio stereo
-- [ ] Joystick, cartuccia e PAL completo
+- [x] Tape recorder, with `LOAD`, `SAVE` and data files
+- [x] Two SID 8580, with stereo audio
+- [ ] Joysticks, cartridge and complete PAL
 
-Il BASIC 2.5 è il V2 con `DO`/`LOOP`, `ELSE`, `BEGIN`/`BEND`, numeri esadecimali, `RENUMBER` e parole aggiunte dalle cartucce. `SYS $804400` avvia una dimostrazione in linguaggio macchina.
+BASIC 2.5 is V2 with `DO`/`LOOP`, `ELSE`, `BEGIN`/`BEND`, hexadecimal numbers, `RENUMBER` and keywords added by cartridges. `SYS $804400` starts a machine language demo.
 
-Il nastro usa lo stesso formato del C64: la pagina apre file `.tap` e `.prg` e scarica quelli registrati. `LOAD` corregge un byte rovinato con la seconda copia che `SAVE` scrive sempre. I dispositivi sono 0 tastiera, 1 nastro e 3 schermo; gli altri rispondono `?DEVICE NOT PRESENT ERROR`.
+The tape uses the same format as the C64: the page opens `.tap` and `.prg` files and downloads the recorded ones. `LOAD` corrects a damaged byte with the second copy that `SAVE` always writes. The devices are 0 keyboard, 1 tape and 3 screen; the others answer `?DEVICE NOT PRESENT ERROR`.
 
-Il SID 1 è a `$D400`, come nel C64, e suona a sinistra; il SID 2 è a `$D420` e suona a destra. Dal BASIC si comandano con `POKE`: [esempi/canone.bas](esempi/canone.bas) fa cantare quattro voci.
+SID 1 is at `$D400`, as on the C64, and plays on the left; SID 2 is at `$D420` and plays on the right. From BASIC they are controlled with `POKE`: [examples/canon.bas](examples/canon.bas) makes four voices sing.
 
-## Provarlo
+## Trying it
 
-L'emulatore è scritto in TypeScript. Serve Node.js 22.18 o più recente, che esegue i file `.ts` direttamente.
-
-```sh
-npm install   # solo la prima volta: installa il compilatore TypeScript
-npm start     # costruisce la pagina, poi apri http://localhost:8024
-npm test      # controlla i tipi ed esegue i test
-npm run build # costruisce solo la pagina, nella cartella dist/
-npm run basic -- programma.bas # esegue un programma BASIC nel terminale, senza schermo
-```
-
-Un programma si può anche incollare nella pagina. Per esempio [esempi/palline.bas](esempi/palline.bas) muove quattro sprite. Quelli in `esempi/` sono già sul nastro della pagina: dopo averne cambiato uno, `npm run esempi` lo rifà.
-
-Per modificare la ROM serve anche l'assemblatore del progetto [cc65](https://cc65.github.io):
+The emulator is written in TypeScript. It needs Node.js 22.18 or later, which runs `.ts` files directly.
 
 ```sh
-npm run rom   # assembla i sorgenti in rom/ e riscrive src/rom/rom.ts
+npm install   # only the first time: installs the TypeScript compiler
+npm start     # builds the page, then open http://localhost:8024
+npm test      # checks the types and runs the tests
+npm run build # only builds the page, in the dist/ folder
+npm run basic -- program.bas # runs a BASIC program in the terminal, without a screen
 ```
 
-Per provare la CPU con tutti i 5 milioni di casi pubblici (circa 3 GB):
+A program can also be pasted into the page. For example [examples/balls.bas](examples/balls.bas) moves four sprites. Those in `examples/` are already on the tape of the page: after changing one, `npm run examples` rebuilds it.
+
+Changing the ROM also needs the assembler of the [cc65](https://cc65.github.io) project:
+
+```sh
+npm run rom   # assembles the sources in rom/ and rewrites src/rom/rom.ts
+```
+
+To check the CPU against all 5 million public test cases (about 3 GB):
 
 ```sh
 git clone https://github.com/SingleStepTests/65816 ../65816
-npm run prova-cpu -- ../65816/v1
+npm run check-cpu -- ../65816/v1
 ```
 
-Le 264 differenze che restano sono tutte nel modo emulazione, con l'indirizzamento `(dp,X)`, la pagina diretta non allineata e il puntatore a cavallo di due pagine.
+The 264 differences that remain are all in emulation mode, with `(dp,X)` addressing, an unaligned direct page and the pointer straddling two pages.
 
-## Struttura
+## Structure
 
-- `docs/specifiche.md`: le specifiche complete
-- `src/cpu/`: la CPU 65C816
-- `src/chip/`: il chip video, una linea per volta, la scrittura dei suoi formati, la CIA e il SID
-- `src/macchina/`: il computer, cioè bus, memoria, interrupt, tastiera e registratore, e i file dei nastri
-- `src/rom/`: il font, la parte pubblica di Kernal e BASIC, la ROM assemblata
-- `src/demo/`: le scene di prova del chip video e i programmi del nastro di esempi
-- `src/pagina/`: la pagina, con l'uscita audio e il pannello del registratore
-- `rom/`: i sorgenti in assembly
-  - `kernal.s`: il Kernal, che include `file.s` (canali e file) e `nastro.s` (registratore)
-  - `basic.s`: l'interprete, che include `basic-dati.s` (memoria e tabelle), `nuove.s` (le parti nuove del 2.5) e `reali.s` (numeri reali)
-  - `prova.s`: la dimostrazione in linguaggio macchina
-  - `esempio.s`: una cartuccia che aggiunge quattro parole al BASIC, da usare come modello
-- `esempi/`: programmi BASIC
-- `strumenti/`: costruzione della pagina e della ROM, nastro di esempi, server locale, BASIC nel terminale, prova completa della CPU
-- `test/`: i test. Quelli di `basic`, `kernal`, `nastro`, `c24` e `scene` usano il computer intero, gli altri un componente per volta
-- `dist/`: la pagina costruita, non inclusa nel repository
+- `docs/specifications.md`: the complete specification
+- `src/cpu/`: the 65C816 CPU
+- `src/chip/`: the video chip, one line at a time, the writing of its formats, the CIA and the SID
+- `src/machine/`: the computer, that is, bus, memory, interrupts, keyboard and recorder, and the tape files
+- `src/rom/`: the font, the public part of Kernal and BASIC, the assembled ROM
+- `src/demo/`: the test scenes of the video chip and the programs of the example tape
+- `src/page/`: the page, with the audio output and the recorder panel
+- `rom/`: the assembly sources
+  - `kernal.s`: the Kernal, which includes `file.s` (channels and files) and `tape.s` (recorder)
+  - `basic.s`: the interpreter, which includes `basic-data.s` (memory and tables), `additions.s` (the new parts of 2.5) and `floats.s` (floating point numbers)
+  - `demo.s`: the machine language demo
+  - `example.s`: a cartridge that adds four keywords to BASIC, to be used as a template
+- `examples/`: BASIC programs
+- `tools/`: building the page and the ROM, example tape, local server, BASIC in the terminal, complete CPU check
+- `test/`: the tests. Those of `basic`, `kernal`, `tape`, `c24` and `scenes` use the whole computer, the others one component at a time
+- `dist/`: the built page, not included in the repository
 
-Chi modifica il codice, persona o agente, trova le regole in [AGENTS.md](AGENTS.md).
+Whoever changes the code, person or agent, finds the rules in [AGENTS.md](AGENTS.md).
 
-## Licenza e codice di altri
+## License and third-party code
 
-Il progetto ha licenza [MIT](LICENSE). Usa anche, sempre con licenza MIT:
+The project is under the [MIT](LICENSE) license. It also uses, again under the MIT license:
 
-- la CPU 65C816 di [nes-emu](https://github.com/lmajamaa/nes-emu), Copyright (c) 2019-2026 lmajamaa: [testo della licenza](src/cpu/LICENZA-nes-emu.txt)
-- il BASIC 1.1 per 6502 di [Microsoft](https://github.com/microsoft/BASIC-M6502), da cui deriva il BASIC 2.5, Copyright (c) Microsoft Corporation: [testo della licenza](rom/LICENZA-Microsoft-BASIC.txt)
-- la CIA 6526 e il SID di [ChronoCoders/C64](https://github.com/ChronoCoders/C64), tradotti da C, Copyright (c) 2026 Altug Tatlisu: [testo della licenza](src/chip/LICENZA-ChronoCoders-C64.txt)
-- la lettura e la scrittura dei nastri di [c64util](https://github.com/shayanoh/c64util), adattate: [testo della licenza](src/macchina/LICENZA-c64util.txt)
-- un campione delle prove di [SingleStepTests/65816](https://github.com/SingleStepTests/65816), Copyright (c) Thomas Harte et al.: [testo della licenza](test/dati/LICENZA-SingleStepTests.txt)
+- the 65C816 CPU of [nes-emu](https://github.com/lmajamaa/nes-emu), Copyright (c) 2019-2026 lmajamaa: [license text](src/cpu/LICENSE-nes-emu.txt)
+- the BASIC 1.1 for the 6502 by [Microsoft](https://github.com/microsoft/BASIC-M6502), from which BASIC 2.5 derives, Copyright (c) Microsoft Corporation: [license text](rom/LICENSE-Microsoft-BASIC.txt)
+- the CIA 6526 and the SID of [ChronoCoders/C64](https://github.com/ChronoCoders/C64), translated from C, Copyright (c) 2026 Altug Tatlisu: [license text](src/chip/LICENSE-ChronoCoders-C64.txt)
+- the reading and writing of tapes from [c64util](https://github.com/shayanoh/c64util), adapted: [license text](src/machine/LICENSE-c64util.txt)
+- a sample of the test cases of [SingleStepTests/65816](https://github.com/SingleStepTests/65816), Copyright (c) Thomas Harte et al.: [license text](test/data/LICENSE-SingleStepTests.txt)
 
-Il SID diventa un 8580 con le forme d'onda combinate, la risonanza e alcune misure di [jsSID](https://github.com/og2t/jsSID) di Mihaly Horvath (Hermit), con licenza libera (WTF license): [testo](src/chip/LICENZA-jsSID.txt).
+The SID becomes an 8580 with the combined waveforms, the resonance and some measurements from [jsSID](https://github.com/og2t/jsSID) by Mihaly Horvath (Hermit), under a free license (WTF license): [text](src/chip/LICENSE-jsSID.txt).

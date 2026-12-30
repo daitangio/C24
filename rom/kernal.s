@@ -1,30 +1,30 @@
-; Kernal del C24: avvio, schermo, tastiera, orologio e interrupt.
+; C24 Kernal: startup, screen, keyboard, clock and interrupts.
 ;
-; I programmi lo chiamano con JSL alla jump table da $00:FE00, da qualsiasi banco
-; e con registri di qualsiasi larghezza. Ogni voce conserva tutti i registri,
-; tranne quelli in cui restituisce un risultato.
+; Programs call it with JSL to the jump table from $00:FE00, from any bank and with
+; registers of any width. Each entry preserves all registers, except those in which it
+; returns a result.
 ;
-; Il codice gira nel banco $80, con registri a 16 bit, banco dati 0 e pagina
-; diretta propria in $0200. La pagina zero resta ai programmi.
+; The code runs in bank $80, with 16-bit registers, data bank 0 and its own direct
+; page at $0200. The zero page is left to programs.
 
         .p816
         .smart  off
         .macpack longbranch
-        .include "dati/kernal.inc"
-        .include "dati/basic.inc"
-        .import error_base, main_base, crunch_base, lista_base, gone_base, eval_base, usr_base
+        .include "data/kernal.inc"
+        .include "data/basic.inc"
+        .import error_base, main_base, crunch_base, list_base, gone_base, eval_base, usr_base
 
-; Chip video
-PPU_CONTROLLO = $D000
-PPU_STATO     = $D001
-PPU_BANCO     = $D003
-PPU_MAPPA     = $D004
-PPU_CARATT    = $D006
+; Video chip
+PPU_CONTROL = $D000
+PPU_STATUS     = $D001
+PPU_BANK     = $D003
+PPU_MAP     = $D004
+PPU_CHARS    = $D006
 PPU_SPRITE    = $D008
 PPU_PALETTE   = $D00A
-PPU_COLORE    = $D00B
+PPU_COLOR    = $D00B
 
-; CIA e SID
+; CIA and SID
 SID           = $D400
 CIA1_PRA      = $DC00
 CIA1_PRB      = $DC01
@@ -39,147 +39,147 @@ CIA2_DDRA     = $DD02
 CIA2_ICR      = $DD0D
 CIA2_CRA      = $DD0E
 
-MAPPA         = W_BANCO * $10000 + W_MAPPA
-TABELLA       = W_BANCO * $10000 + W_SPRITE
-CARTUCCIA     = $400000
+MAP         = W_BANK * $10000 + W_MAP
+TABLE       = W_BANK * $10000 + W_SPRITE
+CARTRIDGE     = $400000
 
-PAGINA        = $0200           ; pagina diretta del Kernal
-PILA          = $1FFF           ; cima dello stack
+PAGE        = $0200             ; direct page of the Kernal
+STACK          = $1FFF          ; top of the stack
 
-RIGHE         = 25
-COLONNE       = 80
-BYTE_RIGA     = COLONNE * 2
-ULTIMA        = RIGHE - 1
+ROWS         = 25
+COLUMNS       = 80
+ROW_BYTES     = COLUMNS * 2
+LAST_ROW        = ROWS - 1
 
-; Il timer A della CIA 1 dà 60 interrupt al secondo in NTSC e in PAL.
-TIMER_NTSC    = 17044           ; 1.022.727 Hz / 60 - 1
-TIMER_PAL     = 16307           ; 978.454 Hz / 60 - 1
-GIORNO        = 24 * 60 * 60 * 60
+; Timer A of CIA 1 gives 60 interrupts per second in NTSC and PAL.
+TIMER_NTSC    = 17044           ; 1,022,727 Hz / 60 - 1
+TIMER_PAL     = 16307           ; 978,454 Hz / 60 - 1
+DAY        = 24 * 60 * 60 * 60
 
-LAMPEGGIO     = 20              ; tempi in sessantesimi di secondo
-RITARDO       = 24              ; prima di ripetere un tasto
-OGNI          = 4               ; tra una ripetizione e l'altra
-MAX_TASTI     = 10
-MAX_FILE      = 10
+BLINK     = 20                  ; times in sixtieths of a second
+REPEAT_DELAY       = 24         ; before repeating a key
+REPEAT_EVERY          = 4       ; between one repetition and the next
+MAX_KEYS     = 10
+MAX_FILES      = 10
 
 ; ---------------------------------------------------------------------------
-        .segment "PAGINA" : zeropage
+        .segment "PAGE" : zeropage
 
-tasto_stop:  .res 2             ; K_STKEY: bit 7 a 1 mentre RUN/STOP è premuto
-a_disp:      .res 2             ; K_DFLTO: dispositivo di uscita, 0 o 3 per lo schermo
-da_disp:     .res 2             ; K_DFLTN: dispositivo di ingresso
-        .assert da_disp + PAGINA = K_DFLTN, lderror, "K_DFLTN fuori posto"
-        .assert tasto_stop + PAGINA = K_STKEY, lderror, "K_STKEY fuori posto"
-        .assert a_disp + PAGINA = K_DFLTO, lderror, "K_DFLTO fuori posto"
+stop_key:  .res 2               ; K_STKEY: bit 7 is 1 while RUN/STOP is pressed
+out_device:      .res 2         ; K_DFLTO: output device, 0 or 3 for the screen
+in_device:     .res 2           ; K_DFLTN: input device
+        .assert in_device + PAGE = K_DFLTN, lderror, "K_DFLTN out of place"
+        .assert stop_key + PAGE = K_STKEY, lderror, "K_STKEY out of place"
+        .assert out_device + PAGE = K_DFLTO, lderror, "K_DFLTO out of place"
 
-schermo:                        ; azzerato da CINT
-carattere:   .res 2
-colonna:     .res 2
-riga:        .res 2
-attributo:   .res 2             ; byte alto delle celle scritte
-inverso:     .res 2             ; $80 dopo RVS ON
-virgolette:  .res 2             ; 1 tra virgolette: i controlli si vedono
-inserimenti: .res 2             ; posti aperti con INST
-editor:      .res 2             ; 1 mentre si scrive una riga in CHRIN
-lettura:     .res 2             ; 1 mentre CHRIN restituisce la riga
-leggi_ora:   .res 2
-leggi_fine:  .res 2
-inizio_r:    .res 2             ; dove è cominciato l'inserimento
-inizio_c:    .res 2
-cur_acceso:  .res 2
-cur_visto:   .res 2             ; 1 se la cella del cursore è invertita
-cur_conta:   .res 2
-cur_cella:   .res 2             ; cella originale sotto il cursore
-puntatore:   .res 4             ; riga del cursore nella mappa, a 24 bit
-continua:    .res (RIGHE + 1) * 2 ; 1 se la riga prosegue quella sopra
-schermo_fine:
+screen:                         ; cleared by CINT
+character:   .res 2
+column: .res 2
+row:    .res 2
+attribute:   .res 2             ; high byte of the written cells
+reverse:     .res 2             ; $80 after RVS ON
+quotes: .res 2                 ; 1 inside quotes: controls are visible
+inserts: .res 2                 ; spaces opened with INST
+editor: .res 2             ; 1 while a line is being typed in CHRIN
+reading:     .res 2             ; 1 while CHRIN returns the line
+read_pos:   .res 2
+read_end:  .res 2
+start_r:    .res 2              ; where typing started
+start_c:    .res 2
+cur_on: .res 2
+cur_shown:   .res 2             ; 1 if the cursor cell is reversed
+cur_count:   .res 2
+cur_cell:   .res 2              ; original cell under the cursor
+pointer:   .res 4               ; cursor row in the map, 24 bits
+continued:    .res (ROWS + 1) * 2 ; 1 if the row continues the one above
+screen_end:
 
-tasti:                          ; azzerato da IOINIT
-adesso:      .res 8             ; un bit per tasto premuto
-prima:       .res 8             ; lettura precedente
-nuovi:       .res 2
-strato:      .res 2             ; 0, 64, 128 o 192: tabella dei codici
-modo:        .res 2             ; 1 = lettere scambiate
-insieme:     .res 2             ; 1 se C= e SHIFT erano già premuti
-rip_tasto:   .res 2             ; tasto da ripetere, $FFFF se nessuno
-rip_conta:   .res 2
-n_tasti:     .res 2
-testa:       .res 2
-coda:        .res 16
-tasti_fine:
+keys:                           ; cleared by IOINIT
+now:    .res 8                ; one bit per pressed key
+before: .res 8            ; previous reading
+fresh:  .res 2
+layer:  .res 2              ; 0, 64, 128 or 192: code table
+mode:   .res 2             ; 1 = letters swapped
+both_shifts:     .res 2         ; 1 if C= and SHIFT were already pressed
+rep_key:   .res 2               ; key to repeat, $FFFF if none
+rep_count:   .res 2
+n_keys: .res 2
+head:   .res 2
+queue:  .res 16
+keys_end:
 
-orologio:    .res 4             ; sessantesimi di secondo
-tmp:         .res 2
-tmp2:        .res 2
-tmp3:        .res 2
-testo:       .res 4
-testo2:      .res 4
+jiffies:    .res 4              ; sixtieths of a second
+tmp:    .res 2
+tmp2:   .res 2
+tmp3:   .res 2
+text:   .res 4
+text2:  .res 4
 
-; File
-stato:       .res 2             ; READST
-messaggi:    .res 2
-n_file:      .res 2
-f_numeri:    .res MAX_FILE
-f_disp:      .res MAX_FILE
+; Files
+status: .res 2            ; READST
+messages:    .res 2
+n_files:      .res 2
+f_numbers:    .res MAX_FILES
+f_devices:      .res MAX_FILES
 lfs_file:    .res 2
-lfs_disp:    .res 2
+lfs_device:    .res 2
 lfs_sec:     .res 2
-nome:        .res 4
-nome_l:      .res 2
+name:   .res 4
+name_len:      .res 2
 
-; Nastro
-n_blocco:    .res 2             ; motore fermo finché il tasto non si alza
-n_sp:        .res 2             ; stack a cui tornare con STOP...
-n_sp2:       .res 2             ; ...e allo scadere di n_limite
-n_limite:    .res 2
-n_dove:      .res 4             ; dati del blocco e loro lunghezza
-n_lung:      .res 2
-n_verifica:  .res 2
-n_fretta:    .res 2
-n_cerca:     .res 2
-n_stato:     .res 2
-n_copia:     .res 2
-n_posto:     .res 2
-n_soglia0:   .res 2             ; differenza minima tra i due impulsi di un bit
-n_passo:     .res 2             ; tempo di un byte
-nf_posto:    .res 2             ; prossimo carattere del file di dati
-n_conti:                        ; azzerati a ogni blocco
-n_errori:    .res 2
-n_prossimo:  .res 2
-n_rimasti:   .res 2
-n_diversi:   .res 2
-n_eccesso:   .res 2
-n_passata:   .res 2
-n_somma:     .res 2             ; byte di controllo
-n_xor:       .res 2             ; XOR di quelli letti finora
-n_conti_fine:
+; Tape
+t_locked:    .res 2             ; motor stopped until the key goes up
+t_sp:   .res 2             ; stack to go back to on STOP...
+t_sp2:  .res 2             ; ...and when t_limit expires
+t_limit:    .res 2
+t_where:      .res 4            ; data of the block and its length
+t_length:      .res 2
+t_verify:  .res 2
+t_hurry:    .res 2
+t_search:     .res 2
+t_state:     .res 2
+t_copy: .res 2
+t_pos:  .res 2
+t_threshold0:   .res 2          ; minimum difference between the two pulses of a bit
+t_byte_time:     .res 2         ; time of one byte
+tf_pos: .res 2               ; next character of the data file
+t_counts:                       ; cleared for each block
+t_errors:    .res 2
+t_next: .res 2
+t_left: .res 2
+t_different:   .res 2
+t_excess:   .res 2
+t_pass: .res 2
+t_checksum:     .res 2          ; check byte
+t_xor:  .res 2             ; XOR of those read so far
+t_counts_end:
 
-; Con il nastro in moto non si scrive sullo schermo: queste ne usano le variabili.
-n_byte       = tmp
-n_conta      = tmp2
-n_icr        = tmp3
-n_tempo      = testo
-n_breve      = testo + 2
-n_soglia1    = testo2
-n_soglia2    = testo2 + 2
+; While the tape is moving nothing is written to the screen: these use its variables.
+t_byte       = tmp
+t_count      = tmp2
+t_icr        = tmp3
+t_time      = text
+t_short      = text + 2
+t_threshold1    = text2
+t_threshold2    = text2 + 2
 
 ; ---------------------------------------------------------------------------
-; Ingresso e uscita delle voci. Dopo "entra" i registri di chi chiama stanno
-; sullo stack a queste distanze: per restituire un valore lo si scrive lì.
+; Entering and leaving the entries. After "enter" the registers of the caller are on the
+; stack at these distances: to return a value, write it there.
 S_Y = 1
 S_X = 3
 S_A = 5
 S_P = 10
 
-.macro pagina_kernal
-        pea     PAGINA
+.macro kernal_page
+        pea     PAGE
         pld
         pea     $0000
         plb
         plb
 .endmacro
 
-.macro entra
+.macro enter
         php
         rep     #$38
         .a16
@@ -189,132 +189,132 @@ S_P = 10
         pha
         phx
         phy
-        pagina_kernal
+        kernal_page
 .endmacro
 
-.macro voce nome, routine
-        .assert * = nome, lderror, "voce fuori posto nella jump table"
+.macro entry name, routine
+        .assert * = name, lderror, "entry out of place in the jump table"
         jml     routine
 .endmacro
-.macro voce_vettore nome, vettore
-        .assert * = nome, lderror, "voce fuori posto nella jump table"
-        jml     [vettore]
+.macro vector_entry name, vector
+        .assert * = name, lderror, "entry out of place in the jump table"
+        jml     [vector]
         nop
 .endmacro
 
-        .segment "SALTI"
-        voce    K_CINT, k_cint
-        voce    K_IOINIT, k_ioinit
-        voce    K_RESTOR, k_restor
-        voce_vettore K_CHROUT, V_CHROUT
-        voce_vettore K_CHRIN, V_CHRIN
-        voce_vettore K_GETIN, V_GETIN
-        voce_vettore K_STOP, V_STOP
-        voce    K_STROUT, k_strout
-        voce    K_PLOT, k_plot
-        voce    K_CURSOR, k_cursor
-        voce    K_COLOR, k_color
-        voce    K_RDTIM, k_rdtim
-        voce    K_SETTIM, k_settim
-        voce    K_SETLFS, k_setlfs
-        voce    K_SETNAM, k_setnam
-        voce    K_SETMSG, k_setmsg
-        voce    K_READST, k_readst
-        voce    K_OPEN, k_open
-        voce    K_CLOSE, k_close
-        voce    K_CHKIN, k_chkin
-        voce    K_CHKOUT, k_chkout
-        voce    K_CLRCHN, k_clrchn
-        voce    K_CLALL, k_clall
-        voce    K_LOAD, k_load
-        voce    K_SAVE, k_save
-        .repeat 64 - N_VOCI
-        jml     assente
+        .segment "JUMPS"
+        entry    K_CINT, k_cint
+        entry    K_IOINIT, k_ioinit
+        entry    K_RESTOR, k_restor
+        vector_entry K_CHROUT, V_CHROUT
+        vector_entry K_CHRIN, V_CHRIN
+        vector_entry K_GETIN, V_GETIN
+        vector_entry K_STOP, V_STOP
+        entry    K_STROUT, k_strout
+        entry    K_PLOT, k_plot
+        entry    K_CURSOR, k_cursor
+        entry    K_COLOR, k_color
+        entry    K_RDTIM, k_rdtim
+        entry    K_SETTIM, k_settim
+        entry    K_SETLFS, k_setlfs
+        entry    K_SETNAM, k_setnam
+        entry    K_SETMSG, k_setmsg
+        entry    K_READST, k_readst
+        entry    K_OPEN, k_open
+        entry    K_CLOSE, k_close
+        entry    K_CHKIN, k_chkin
+        entry    K_CHKOUT, k_chkout
+        entry    K_CLRCHN, k_clrchn
+        entry    K_CLALL, k_clall
+        entry    K_LOAD, k_load
+        entry    K_SAVE, k_save
+        .repeat 64 - N_ENTRIES
+        jml     missing
         .endrepeat
 
-; Ingresso degli interrupt. Il vettore in RAM viene prima di ogni salvataggio:
-; un programma può quindi rispondere a un interrupt di linea entro l'HBlank.
-        .segment "BASSO"
+; Interrupt entry. The vector in RAM comes before any register is saved: a program can
+; therefore answer a line interrupt within HBlank.
+        .segment "LOW"
         .a8
         .i8
-accensione:
+power_on:
         sei
         clc
         xce
-        jml     avvio
-irq_nativo:     jml     [V_IRQ]
-nmi_nativo:     jml     [V_NMI]
-brk_nativo:     jml     [V_BRK]
-niente:         rti
+        jml     startup
+native_irq:     jml     [V_IRQ]
+native_nmi:     jml     [V_NMI]
+native_brk:     jml     [V_BRK]
+nothing:         rti
 
-        .segment "VETTORI"
-; Modo nativo: COP, BRK, ABORT, NMI, riservato, IRQ
-        .addr   niente, brk_nativo, niente, nmi_nativo, niente, irq_nativo
+        .segment "VECTORS"
+; Native mode: COP, BRK, ABORT, NMI, reserved, IRQ
+        .addr   nothing, native_brk, nothing, native_nmi, nothing, native_irq
         .res    4, $FF
-; Modo emulazione: COP, riservato, ABORT, NMI, RESET, IRQ/BRK
-        .addr   niente, niente, niente, niente, accensione, niente
+; Emulation mode: COP, reserved, ABORT, NMI, RESET, IRQ/BRK
+        .addr   nothing, nothing, nothing, nothing, power_on, nothing
 
 ; ---------------------------------------------------------------------------
-; Avvio
+; Startup
         .segment "KERNAL"
         .a16
         .i16
-avvio:
+startup:
         rep     #$38
-        ldx     #PILA
+        ldx     #STACK
         txs
-        pagina_kernal
+        kernal_page
         sep     #$20
         .a8
-        stz     PPU_CONTROLLO
+        stz     PPU_CONTROL
         rep     #$20
         .a16
-        ldx     #$01FE                  ; pagina del Kernal e vettori
-:       stz     a:PAGINA,x
+        ldx     #$01FE                  ; Kernal page and vectors
+:       stz     a:PAGE,x
         dex
         dex
         bpl     :-
-        jsr     vettori
-        jsr     ingressi
+        jsr     vectors
+        jsr     inputs
         jsr     video
 
-        lda     f:CARTUCCIA
+        lda     f:CARTRIDGE
         cmp     #$4143                  ; "CA"
         bne     @basic
-        lda     f:CARTUCCIA + 2
+        lda     f:CARTRIDGE + 2
         cmp     #$5452                  ; "RT"
         bne     @basic
-        jsl     CARTUCCIA + 4
+        jsl     CARTRIDGE + 4
         rep     #$38
-        pagina_kernal
+        kernal_page
 @basic:
-        jsr     accendi
+        jsr     turn_on
         cli
         jml     B_COLD
 
-; STOP + RESTORE e BRK: si riparte senza toccare i programmi in memoria.
-riparti:
+; STOP + RESTORE and BRK: restart without touching the programs in memory.
+restart:
         sei
         rep     #$38
-        ldx     #PILA
+        ldx     #STACK
         txs
-        pagina_kernal
-        jsr     vettori
-        jsr     ingressi
+        kernal_page
+        jsr     vectors
+        jsr     inputs
         jsr     video
-        jsr     accendi
-        stz     n_file
-        stz     da_disp
-        stz     a_disp
+        jsr     turn_on
+        stz     n_files
+        stz     in_device
+        stz     out_device
         cli
         jml     B_WARM
 
-assente:                                ; voci libere della jump table
+missing:                                ; free entries of the jump table
         sec
         rtl
 
-; Uscita comune delle voci.
-uscita:
+; Common exit of the entries.
+leave:
         ply
         plx
         pla
@@ -323,9 +323,9 @@ uscita:
         plp
         rtl
 
-; Come "uscita", con Z = 1 se il byte basso di A è zero: i due XBA regolano i
-; flag su 8 bit senza badare alla larghezza di A.
-uscita_z:
+; Like "leave", with Z = 1 if the low byte of A is zero: the two XBA set the flags on 8
+; bits whatever the width of A.
+leave_z:
         ply
         plx
         pla
@@ -336,19 +336,19 @@ uscita_z:
         xba
         rtl
 
-; RESTOR: rimette i vettori in RAM.
+; RESTOR: puts the vectors back in RAM.
 k_restor:
-        entra
-        jsr     vettori
-        bra     uscita
+        enter
+        jsr     vectors
+        bra     leave
 
-vettori:
+vectors:
         php
         sei
         sep     #$20
         .a8
-        ldx     #vettori_rom_fine - vettori_rom - 1
-:       lda     f:vettori_rom,x
+        ldx     #rom_vectors_end - rom_vectors - 1
+:       lda     f:rom_vectors,x
         sta     a:V_IRQ,x
         dex
         bpl     :-
@@ -356,42 +356,42 @@ vettori:
         .a16
         rts
 
-vettori_rom:
-        .faraddr irq_base, nmi_base, riparti
+rom_vectors:
+        .faraddr irq_base, nmi_base, restart
         .faraddr k_chrout, k_chrin, k_getin, k_stop
-        .faraddr error_base, main_base, crunch_base, lista_base, gone_base, eval_base, usr_base
-vettori_rom_fine:
+        .faraddr error_base, main_base, crunch_base, list_base, gone_base, eval_base, usr_base
+rom_vectors_end:
 
-; IOINIT: CIA, SID e tastiera. Avvia l'interrupt a 60 Hz.
+; IOINIT: CIA, SID and keyboard. Starts the 60 Hz interrupt.
 k_ioinit:
-        entra
-        jsr     ingressi
-        jmp     uscita
+        enter
+        jsr     inputs
+        jmp     leave
 
-ingressi:
+inputs:
         php
         sei
-        ldx     #tasti_fine - tasti - 2
-:       stz     tasti,x
+        ldx     #keys_end - keys - 2
+:       stz     keys,x
         dex
         dex
         bpl     :-
-        dec     rip_tasto               ; nessuno
+        dec     rep_key                 ; none
 
-        ldx     #$3E                    ; SID muti
+        ldx     #$3E                    ; silent SIDs
 :       stz     SID,x
         dex
         dex
         bpl     :-
 
         lda     #$0000
-        sta     CIA1_CRA                ; timer fermi
+        sta     CIA1_CRA                ; timers stopped
         sta     CIA2_CRA
-        lda     #MOTORE_FERMO
+        lda     #MOTOR_OFF
         sta     CIA2_PRA
-        lda     #$00FF                  ; A in uscita, B in ingresso
+        lda     #$00FF                  ; A as output, B as input
         sta     CIA1_DDRA
-        lda     #$0005                  ; nastro: scrittura e motore in uscita
+        lda     #$0005                  ; tape: write and motor as outputs
         sta     CIA2_DDRA
         sep     #$20
         .a8
@@ -400,7 +400,7 @@ ingressi:
         sta     CIA2_ICR
         lda     CIA1_ICR
         lda     CIA2_ICR
-        lda     PPU_STATO
+        lda     PPU_STATUS
         and     #$08
         rep     #$20
         .a16
@@ -420,53 +420,53 @@ ingressi:
         rts
 
 ; ---------------------------------------------------------------------------
-; CINT: rimette lo schermo com'è all'accensione.
+; CINT: puts the screen back as it is at power-on.
 k_cint:
-        entra
+        enter
         sei
         jsr     video
-        jsr     accendi
-        jmp     uscita
+        jsr     turn_on
+        jmp     leave
 
 video:
         sep     #$20
         .a8
-        stz     PPU_CONTROLLO
-        lda     #W_BANCO
-        sta     PPU_BANCO
+        stz     PPU_CONTROL
+        lda     #W_BANK
+        sta     PPU_BANK
         rep     #$20
         .a16
-        lda     #W_MAPPA
-        sta     PPU_MAPPA
-        lda     #W_CARATT
-        sta     PPU_CARATT
+        lda     #W_MAP
+        sta     PPU_MAP
+        lda     #W_CHARS
+        sta     PPU_CHARS
         lda     #W_SPRITE
         sta     PPU_SPRITE
 
-        ldx     #schermo_fine - schermo - 2
-:       stz     schermo,x
+        ldx     #screen_end - screen - 2
+:       stz     screen,x
         dex
         dex
         bpl     :-
-        lda     #W_BANCO
-        sta     puntatore + 2
-        sta     testo + 2
-        sta     testo2 + 2
-        lda     #$0100                  ; palette 1, bianco
-        sta     attributo
+        lda     #W_BANK
+        sta     pointer + 2
+        sta     text + 2
+        sta     text2 + 2
+        lda     #$0100                  ; palette 1, white
+        sta     attribute
 
-; Palette: il colore 0 è lo sfondo, gli altri sono gli 8 inchiostri a partire
-; da quello della palette.
+; Palettes: color 0 is the background, the others are the 8 inks starting from that of
+; the palette.
         sep     #$20
         .a8
         stz     PPU_PALETTE
         rep     #$20
         .a16
         ldy     #0
-@colore:
+@color:
         tya
         and     #$0007
-        beq     @sfondo
+        beq     @background
         sta     tmp
         tya
         lsr
@@ -478,101 +478,101 @@ video:
         and     #$0007
         asl
         tax
-        lda     f:inchiostri,x
+        lda     f:inks,x
         bra     :+
-@sfondo:
-        lda     f:sfondo
+@background:
+        lda     f:background
 :       sep     #$20
         .a8
-        sta     PPU_COLORE
+        sta     PPU_COLOR
         xba
-        sta     PPU_COLORE
+        sta     PPU_COLOR
         rep     #$20
         .a16
         iny
         cpy     #128
-        bne     @colore
+        bne     @color
 
-; Font: da 1 a 3 bit per pixel. Ogni riga ha 4 byte e basta il primo. I glifi da
-; 128 a 255 sono gli stessi con sfondo e inchiostro scambiati.
-        lda     #W_CARATT
-        sta     testo
-        lda     #W_CARATT + 128 * 32
-        sta     testo2
+; Font: from 1 to 3 bits per pixel. Each row has 4 bytes and the first is enough. Glyphs
+; from 128 to 255 are the same with background and ink swapped.
+        lda     #W_CHARS
+        sta     text
+        lda     #W_CHARS + 128 * 32
+        sta     text2
         ldx     #0
         ldy     #0
 :       lda     f:font,x
         and     #$00FF
-        sta     [testo],y
+        sta     [text],y
         eor     #$00FF
-        sta     [testo2],y
+        sta     [text2],y
         iny
         iny
         lda     #0
-        sta     [testo],y
-        sta     [testo2],y
+        sta     [text],y
+        sta     [text2],y
         iny
         iny
         inx
         cpx     #128 * 8
         bne     :-
 
-; Sprite nascosti sotto lo schermo.
+; Sprites hidden below the screen.
         ldx     #0
 :       lda     #0
-        sta     f:TABELLA,x
-        sta     f:TABELLA + 4,x
+        sta     f:TABLE,x
+        sta     f:TABLE + 4,x
         lda     #200
-        sta     f:TABELLA + 2,x
+        sta     f:TABLE + 2,x
         txa
         clc
         adc     #6
         tax
         cpx     #128 * 6
         bne     :-
-        jmp     pulisci
+        jmp     clear_screen
 
-; Accende il video all'inizio di un VBlank. Il chip fa così in tempo a leggere
-; tabella sprite e prima riga, e il primo quadro è già giusto.
-accendi:
+; Turns the video on at the start of a VBlank. This way the chip has time to read the
+; sprite table and the first row, and the first frame is already right.
+turn_on:
         sep     #$20
         .a8
-:       lda     PPU_STATO
+:       lda     PPU_STATUS
         lsr
         bcs     :-
-:       lda     PPU_STATO
+:       lda     PPU_STATUS
         lsr
         bcc     :-
-        lda     #$03                    ; video e sprite
-        sta     PPU_CONTROLLO
+        lda     #$03                    ; video and sprites
+        sta     PPU_CONTROL
         rep     #$20
         .a16
         rts
 
-.macro rgb rosso, verde, blu
-        .word   (rosso >> 3) | ((verde >> 3) << 5) | ((blu >> 3) << 10)
+.macro rgb red, green, blue
+        .word   (red >> 3) | ((green >> 3) << 5) | ((blue >> 3) << 10)
 .endmacro
-sfondo:         rgb $10, $40, $50
-inchiostri:     rgb $08, $10, $18       ; nero
-                rgb $F8, $F0, $D8       ; bianco
-                rgb $F0, $60, $58       ; rosso
-                rgb $70, $D8, $D0       ; ciano
-                rgb $D0, $90, $E8       ; viola
-                rgb $80, $D0, $68       ; verde
-                rgb $68, $A0, $F8       ; blu
-                rgb $F8, $D0, $50       ; giallo
+background:         rgb $10, $40, $50
+inks:   rgb $08, $10, $18             ; black
+                rgb $F8, $F0, $D8       ; white
+                rgb $F0, $60, $58       ; red
+                rgb $70, $D8, $D0       ; cyan
+                rgb $D0, $90, $E8       ; purple
+                rgb $80, $D0, $68       ; green
+                rgb $68, $A0, $F8       ; blue
+                rgb $F8, $D0, $50       ; yellow
 
-; COLOR: colore A (15 bit) nella voce X della palette, da 0 a 127. Da 128 in su
-; cambia lo sfondo, cioè il colore 0 delle 8 palette di testo.
+; COLOR: color A (15 bits) in entry X of the palette, from 0 to 127. From 128 up it changes
+; the background, that is, color 0 of the 8 text palettes.
 k_color:
-        entra
+        enter
         cpx     #128
-        bcs     @sfondo
-        jsr     metti_colore
-        jmp     uscita
-@sfondo:
+        bcs     @background
+        jsr     put_color
+        jmp     leave
+@background:
         ldx     #0
-:       jsr     metti_colore
+:       jsr     put_color
         pha
         txa
         clc
@@ -581,9 +581,9 @@ k_color:
         pla
         cpx     #64
         bne     :-
-        jmp     uscita
+        jmp     leave
 
-metti_colore:                           ; conserva A e X
+put_color:                              ; preserves A and X
         php
         sei
         pha
@@ -593,9 +593,9 @@ metti_colore:                           ; conserva A e X
         .a8
         sta     PPU_PALETTE
         lda     1,s
-        sta     PPU_COLORE
+        sta     PPU_COLOR
         lda     2,s
-        sta     PPU_COLORE
+        sta     PPU_COLOR
         rep     #$20
         .a16
         pla
@@ -603,173 +603,173 @@ metti_colore:                           ; conserva A e X
         rts
 
 ; ---------------------------------------------------------------------------
-; CHROUT: scrive il carattere A nel dispositivo di uscita.
+; CHROUT: writes character A to the output device.
 k_chrout:
-        entra
+        enter
         and     #$00FF
-        ldx     a_disp
+        ldx     out_device
         dex
-        beq     @nastro
-        jsr     scrivi_uno
-        ldx     a_disp
+        beq     @tape
+        jsr     write_one
+        ldx     out_device
         beq     :+
-        jmp     uscita_ok
-:       jmp     uscita
-@nastro:
-        jsr     scrivi_carattere
+        jmp     leave_ok
+:       jmp     leave
+@tape:
+        jsr     write_char
         bcs     :+
-        jmp     uscita_ok
-:       jmp     uscita_errore
+        jmp     leave_ok
+:       jmp     leave_error
 
-; STROUT: scrive il testo all'indirizzo A del banco X, fino a uno zero.
+; STROUT: writes the text at address A of bank X, up to a zero.
 k_strout:
-        entra
+        enter
         txy
         tax
-:       sty     testo + 2               ; CHROUT può cambiare il puntatore
-        stx     testo
-        lda     [testo]
+:       sty     text + 2                ; CHROUT may change the pointer
+        stx     text
+        lda     [text]
         and     #$00FF
         beq     :+
         jsl     K_CHROUT
         inx
         bne     :-
-        iny                             ; il testo continua nel banco seguente
+        iny                             ; the text continues in the next bank
         bra     :-
-:       jmp     uscita
+:       jmp     leave
 
-; Toglie il cursore prima di scrivere e lo rimette dopo.
-scrivi_uno:
-        ldx     lettura                 ; scrivere interrompe la lettura di CHRIN
+; Removes the cursor before writing and puts it back afterwards.
+write_one:
+        ldx     reading                 ; writing interrupts reading by CHRIN
         beq     :+
-        stz     lettura
-        stz     virgolette
-:       ldx     cur_acceso
-        beq     stampa
+        stz     reading
+        stz     quotes
+:       ldx     cur_on
+        beq     print
         pha
-        jsr     cursore_via
+        jsr     remove_cursor
         pla
-        jsr     stampa
-        jmp     cursore_su
+        jsr     print
+        jmp     cursor_up
 
-stampa:
-        sta     carattere
+print:
+        sta     character
         cmp     #13
-        beq     @ritorno
+        beq     @return
         cmp     #141
         bne     :+
-@ritorno:
-        jmp     ritorno
-:       bit     #$0060                  ; 32-127 e 160-255 si vedono
-        bne     normale
+@return:
+        jmp     return
+:       bit     #$0060                  ; 32-127 and 160-255 are visible
+        bne     normal
 
-; Codice di controllo. Tra virgolette e nei posti aperti con INST si mostra,
-; invece di eseguirlo. DEL agisce comunque tra virgolette, INST dopo un altro INST.
+; Control code. Inside quotes and in the spaces opened with INST it is shown instead of
+; executed. DEL still acts inside quotes, INST after another INST.
         cmp     #20
         beq     @del
         cmp     #148
         beq     @inst
-        ldx     virgolette
-        bne     mostra
-@del:   ldx     inserimenti
-        bne     mostra
-        bra     esegui
-@inst:  ldx     virgolette
-        bne     mostra
-esegui:
+        ldx     quotes
+        bne     show
+@del:   ldx     inserts
+        bne     show
+        bra     execute
+@inst:  ldx     quotes
+        bne     show
+execute:
         cmp     #$0080
         bcc     :+
-        sbc     #$0060                  ; 128-159 seguono 0-31
+        sbc     #$0060                  ; 128-159 follow 0-31
 :       asl
         tax
-        jmp     (controlli,x)
+        jmp     (controls,x)
 
-; Un controllo appare come lettera inversa: 0-31 da "@", 128-159 da "`".
-mostra:
+; A control appears as a reversed letter: 0-31 from "@", 128-159 from "`".
+show:
         cmp     #$0080
         and     #$001F
         bcc     :+
         ora     #$0020
 :       ora     #$00C0
-        bra     metti
+        bra     put
 
-normale:
-        cmp     #$22                    ; virgolette
+normal:
+        cmp     #$22                    ; quotes
         bne     :+
-        lda     virgolette
+        lda     quotes
         eor     #$0001
-        sta     virgolette
+        sta     quotes
         lda     #$22
 :       cmp     #127
-        bcc     @glifo
+        bcc     @glyph
         bne     :+
-        lda     #223                    ; 127 vale 223, come nel C64
+        lda     #223                    ; 127 is the same as 223, as in the C64
 :       tax
-        lda     f:glifi_alti - 160,x
+        lda     f:high_glyphs - 160,x
         and     #$00FF
-@glifo: ora     inverso
+@glyph: ora     reverse
 
-metti:                                  ; glifo A nella cella del cursore
-        ora     attributo
+put:                                    ; glyph A in the cursor cell
+        ora     attribute
         pha
-        lda     colonna
+        lda     column
         asl
         tay
         pla
-        sta     [puntatore],y
-        lda     inserimenti
-        beq     avanza
-        dec     inserimenti
+        sta     [pointer],y
+        lda     inserts
+        beq     advance
+        dec     inserts
 
-; Una riga di testo può occupare due righe dello schermo, cioè 160 caratteri.
-avanza:
-        inc     colonna
-        lda     colonna
-        cmp     #COLONNE
-        bcc     @fatto
-        stz     colonna
-        lda     riga
+; A line of text can take two rows of the screen, that is, 160 characters.
+advance:
+        inc     column
+        lda     column
+        cmp     #COLUMNS
+        bcc     @done
+        stz     column
+        lda     row
         asl
         tax
-        lda     continua + 2,x
-        ora     continua,x
-        bne     scendi
+        lda     continued + 2,x
+        ora     continued,x
+        bne     go_down
         lda     editor
         beq     :+
-        jsr     estendi
-        bra     scendi
-:       jsr     scendi
-        lda     riga
+        jsr     extend_text
+        bra     go_down
+:       jsr     go_down
+        lda     row
         asl
         tax
         lda     #1
-        sta     continua,x
-        stz     continua + 2,x
-@fatto: rts
+        sta     continued,x
+        stz     continued + 2,x
+@done:  rts
 
-ritorno:
-        stz     inserimenti
-        stz     inverso
-        stz     virgolette
-        stz     colonna
-        jsr     ultima_riga
-        sta     riga
+return:
+        stz     inserts
+        stz     reverse
+        stz     quotes
+        stz     column
+        jsr     last_row
+        sta     row
 
-scendi:
-        lda     riga
-        cmp     #ULTIMA
+go_down:
+        lda     row
+        cmp     #LAST_ROW
         bcc     :+
-        jsr     scorri
-        bra     calcola
-:       inc     riga
+        jsr     scroll
+        bra     compute
+:       inc     row
 
-calcola:                                ; indirizzo della riga del cursore
-        lda     riga
-        jsr     per_riga
-        sta     puntatore
+compute:                                ; address of the cursor row
+        lda     row
+        jsr     times_row
+        sta     pointer
         rts
 
-per_riga:                               ; A = A * 160
+times_row:                              ; A = A * 160
         asl
         asl
         asl
@@ -781,557 +781,557 @@ per_riga:                               ; A = A * 160
         adc     tmp
         rts
 
-ultima_riga:                            ; ultima riga del testo sotto il cursore
-        lda     riga
+last_row:                               ; last row of the text under the cursor
+        lda     row
         asl
         tax
-        lda     riga
-        ldy     continua + 2,x
+        lda     row
+        ldy     continued + 2,x
         beq     :+
         inc
 :       rts
 
-prima_riga:                             ; prima riga del testo che passa per A
+first_row:                              ; first row of the text that goes through A
         asl
         tax
         lsr
-        ldy     continua,x
+        ldy     continued,x
         beq     :+
         dec
 :       rts
 
-fine_testo:                             ; distanza dell'ultima cella del testo
-        jsr     ultima_riga
+text_end:                               ; distance of the last cell of the text
+        jsr     last_row
         inc
-        jsr     per_riga
+        jsr     times_row
         dec
         dec
         rts
 
-cella_cursore:                          ; X = distanza della cella del cursore
-        lda     colonna
+cursor_cell:                            ; X = distance of the cursor cell
+        lda     column
         asl
         clc
-        adc     puntatore
+        adc     pointer
         tax
         rts
 
-; Sposta tutto in su di una riga.
-scorri:
-        lda     #ULTIMA * BYTE_RIGA - 1
-        ldx     #W_MAPPA + BYTE_RIGA
-        ldy     #W_MAPPA
-        mvn     #W_BANCO, #W_BANCO
-        pea     $0000                   ; MVN ha cambiato il banco dati
+; Moves everything up by one row.
+scroll:
+        lda     #LAST_ROW * ROW_BYTES - 1
+        ldx     #W_MAP + ROW_BYTES
+        ldy     #W_MAP
+        mvn     #W_BANK, #W_BANK
+        pea     $0000                   ; MVN has changed the data bank
         plb
         plb
         ldx     #0
-:       lda     continua + 2,x
-        sta     continua,x
+:       lda     continued + 2,x
+        sta     continued,x
         inx
         inx
-        cpx     #ULTIMA * 2
+        cpx     #LAST_ROW * 2
         bne     :-
-        stz     continua,x
-        stz     continua
-        lda     inizio_r
+        stz     continued,x
+        stz     continued
+        lda     start_r
         bne     :+
-        stz     inizio_c
+        stz     start_c
         bra     :++
-:       dec     inizio_r
-:       lda     #ULTIMA
+:       dec     start_r
+:       lda     #LAST_ROW
 
-svuota:                                 ; riga A
-        jsr     per_riga
+clear_row:                              ; row A
+        jsr     times_row
         tax
-        ldy     #COLONNE
+        ldy     #COLUMNS
         lda     #' '
-        ora     attributo
-:       sta     f:MAPPA,x
+        ora     attribute
+:       sta     f:MAP,x
         inx
         inx
         dey
         bne     :-
         rts
 
-; Dà al testo sotto il cursore una seconda riga, vuota.
-estendi:
-        lda     riga
-        cmp     #ULTIMA
+; Gives the text under the cursor a second, empty row.
+extend_text:
+        lda     row
+        cmp     #LAST_ROW
         bcc     :+
-        jsr     scorri
-        dec     riga
-        jsr     calcola
-        bra     @segna
-:       jsr     apri
-@segna: lda     riga
+        jsr     scroll
+        dec     row
+        jsr     compute
+        bra     @mark
+:       jsr     open_row
+@mark:  lda     row
         asl
         tax
         lda     #1
-        sta     continua + 2,x
+        sta     continued + 2,x
         rts
 
-; Apre una riga vuota sotto quella del cursore, che non può essere l'ultima.
-apri:
-        lda     #ULTIMA - 1
+; Opens an empty row below the cursor row, which cannot be the last one.
+open_row:
+        lda     #LAST_ROW - 1
         sec
-        sbc     riga
-        beq     @segni
-        jsr     per_riga
+        sbc     row
+        beq     @signs
+        jsr     times_row
         dec
-        ldx     #W_MAPPA + ULTIMA * BYTE_RIGA - 1
-        ldy     #W_MAPPA + RIGHE * BYTE_RIGA - 1
-        mvp     #W_BANCO, #W_BANCO
+        ldx     #W_MAP + LAST_ROW * ROW_BYTES - 1
+        ldy     #W_MAP + ROWS * ROW_BYTES - 1
+        mvp     #W_BANK, #W_BANK
         pea     $0000
         plb
         plb
-@segni: lda     riga
+@signs: lda     row
         asl
         sta     tmp
-        ldx     #(ULTIMA - 1) * 2
+        ldx     #(LAST_ROW - 1) * 2
 :       cpx     tmp
         beq     :+
-        lda     continua,x
-        sta     continua + 2,x
+        lda     continued,x
+        sta     continued + 2,x
         dex
         dex
         bra     :-
-:       stz     continua + 2,x
-        lda     riga
-        cmp     inizio_r
+:       stz     continued + 2,x
+        lda     row
+        cmp     start_r
         bcs     :+
-        inc     inizio_r
+        inc     start_r
 :       inc
-        bra     svuota
+        bra     clear_row
 
-; --- Codici di controllo ----------------------------------------------------
-destra:
-        lda     colonna
-        cmp     #COLONNE - 1
+; --- Control codes ----------------------------------------------------------
+right:
+        lda     column
+        cmp     #COLUMNS - 1
         bcs     :+
-        inc     colonna
+        inc     column
         rts
-:       stz     colonna
-        jmp     scendi
+:       stz     column
+        jmp     go_down
 
-sinistra:
-        lda     colonna
+left:
+        lda     column
         beq     :+
-        dec     colonna
+        dec     column
         rts
-:       lda     riga
-        beq     nulla
-        dec     riga
-        lda     #COLONNE - 1
-        sta     colonna
-        jmp     calcola
+:       lda     row
+        beq     no_op
+        dec     row
+        lda     #COLUMNS - 1
+        sta     column
+        jmp     compute
 
-su:
-        lda     riga
-        beq     nulla
-        dec     riga
-        jmp     calcola
+up:
+        lda     row
+        beq     no_op
+        dec     row
+        jmp     compute
 
-pulisci:
+clear_screen:
         lda     #' '
-        ora     attributo
-        ldx     #RIGHE * BYTE_RIGA - 2
-:       sta     f:MAPPA,x
+        ora     attribute
+        ldx     #ROWS * ROW_BYTES - 2
+:       sta     f:MAP,x
         dex
         dex
         bpl     :-
-        ldx     #RIGHE * 2
-:       stz     continua,x
+        ldx     #ROWS * 2
+:       stz     continued,x
         dex
         dex
         bpl     :-
-casa:
-        stz     riga
-        stz     colonna
-        jmp     calcola
+home:
+        stz     row
+        stz     column
+        jmp     compute
 
-inverso_si:
+reverse_on:
         lda     #$0080
-        sta     inverso
+        sta     reverse
         rts
-inverso_no:
-        stz     inverso
-nulla:  rts
+reverse_off:
+        stz     reverse
+no_op:  rts
 
-minuscole:                              ; come nel C64: CHR$(14) e CHR$(142)
+lowercase:                              ; as in the C64: CHR$(14) and CHR$(142)
         lda     #1
-        sta     modo
+        sta     mode
         rts
-maiuscole:
-        stz     modo
+uppercase:
+        stz     mode
         rts
 
-; Le 16 tinte del C64 diventano le 8 palette di testo.
-colore:
+; The 16 colors of the C64 become the 8 text palettes.
+color:
         ldx     #15
         sep     #$20
         .a8
-        lda     carattere
-:       cmp     f:codici_colore,x
+        lda     character
+:       cmp     f:color_codes,x
         beq     :+
         dex
         bne     :-
-:       lda     f:palette_colore,x
+:       lda     f:palette_colors,x
         rep     #$20
         .a16
         and     #$0007
         xba
-        sta     attributo
+        sta     attribute
         rts
 
-; DEL: porta indietro di un posto tutto ciò che segue nel testo.
-cancella:
-        lda     riga
-        ora     colonna
-        beq     nulla
-        jsr     sinistra
-        jsr     fine_testo
+; DEL: moves everything that follows in the text back by one place.
+delete:
+        lda     row
+        ora     column
+        beq     no_op
+        jsr     left
+        jsr     text_end
         sta     tmp2
-        jsr     cella_cursore
+        jsr     cursor_cell
 :       cpx     tmp2
-        bcs     vuota_cella
-        lda     f:MAPPA + 2,x
-        sta     f:MAPPA,x
+        bcs     blank_cell
+        lda     f:MAP + 2,x
+        sta     f:MAP,x
         inx
         inx
         bra     :-
-vuota_cella:
+blank_cell:
         lda     #' '
-        ora     attributo
-        sta     f:MAPPA,x
+        ora     attribute
+        sta     f:MAP,x
         rts
 
-; INST: apre un posto sotto il cursore. Se il testo è pieno prende una seconda
-; riga; se l'ha già, non fa nulla.
-inserisci:
-        jsr     fine_testo
+; INST: opens a space under the cursor. If the text is full it takes a second row; if it
+; already has one, it does nothing.
+insert:
+        jsr     text_end
         sta     tmp2
         tax
-        lda     f:MAPPA,x
+        lda     f:MAP,x
         and     #$00FF
         cmp     #' '
-        beq     @posto
-        lda     riga
+        beq     @place
+        lda     row
         asl
         tax
-        lda     continua,x
-        ora     continua + 2,x
-        bne     nulla
-        jsr     estendi
-        bra     inserisci
-@posto: jsr     cella_cursore
+        lda     continued,x
+        ora     continued + 2,x
+        bne     no_op
+        jsr     extend_text
+        bra     insert
+@place: jsr     cursor_cell
         cpx     tmp2
-        beq     @fatto
+        beq     @done
         stx     tmp3
         ldx     tmp2
-:       lda     f:MAPPA - 2,x
-        sta     f:MAPPA,x
+:       lda     f:MAP - 2,x
+        sta     f:MAP,x
         dex
         dex
         cpx     tmp3
         bne     :-
-        inc     inserimenti
-        bra     vuota_cella
-@fatto: rts
+        inc     inserts
+        bra     blank_cell
+@done:  rts
 
 ; ---------------------------------------------------------------------------
-; PLOT: con C = 1 legge la posizione del cursore, con C = 0 la cambia. X è la
-; riga, Y la colonna. Una posizione fuori dallo schermo si ignora.
+; PLOT: with C = 1 reads the cursor position, with C = 0 changes it. X is the row, Y the
+; column. A position outside the screen is ignored.
 k_plot:
-        entra
+        enter
         lda     S_P,s
         lsr
-        bcs     @leggi
-        cpx     #RIGHE
-        bcs     @fatto
-        cpy     #COLONNE
-        bcs     @fatto
-        jsr     cursore_via
+        bcs     @read
+        cpx     #ROWS
+        bcs     @done
+        cpy     #COLUMNS
+        bcs     @done
+        jsr     remove_cursor
         sta     tmp3
         lda     S_X,s
-        sta     riga
+        sta     row
         lda     S_Y,s
-        sta     colonna
-        jsr     calcola
+        sta     column
+        jsr     compute
         lda     tmp3
-        beq     @fatto
-        jsr     cursore_su
-@fatto: jmp     uscita
-@leggi: lda     riga
+        beq     @done
+        jsr     cursor_up
+@done:  jmp     leave
+@read:  lda     row
         sta     S_X,s
-        lda     colonna
+        lda     column
         sta     S_Y,s
-        jmp     uscita
+        jmp     leave
 
-; CURSOR: A = 0 spegne il cursore, un altro valore lo accende.
+; CURSOR: A = 0 turns the cursor off, any other value turns it on.
 k_cursor:
-        entra
+        enter
         and     #$00FF
         bne     :+
-        jsr     cursore_via
-        jmp     uscita
-:       jsr     cursore_su
-        jmp     uscita
+        jsr     remove_cursor
+        jmp     leave
+:       jsr     cursor_up
+        jmp     leave
 
-cursore_su:
-        lda     cur_acceso
+cursor_up:
+        lda     cur_on
         bne     :+
         inc
-        sta     cur_conta               ; appare al prossimo interrupt
-        sta     cur_acceso
+        sta     cur_count               ; it appears at the next interrupt
+        sta     cur_on
 :       rts
 
-cursore_via:                            ; restituisce in A lo stato precedente
+remove_cursor:                          ; returns the previous state in A
         php
         sei
-        lda     cur_visto
+        lda     cur_shown
         beq     :+
-        stz     cur_visto
-        lda     colonna
+        stz     cur_shown
+        lda     column
         asl
         tay
-        lda     cur_cella
-        sta     [puntatore],y
-:       lda     cur_acceso
-        stz     cur_acceso
+        lda     cur_cell
+        sta     [pointer],y
+:       lda     cur_on
+        stz     cur_on
         plp
         rts
 
-lampeggia:                              ; dall'interrupt
-        lda     cur_acceso
-        beq     @fatto
-        dec     cur_conta
-        bne     @fatto
-        lda     #LAMPEGGIO
-        sta     cur_conta
-        lda     colonna
+blink:                                  ; from the interrupt
+        lda     cur_on
+        beq     @done
+        dec     cur_count
+        bne     @done
+        lda     #BLINK
+        sta     cur_count
+        lda     column
         asl
         tay
-        lda     cur_visto
-        bne     @togli
-        inc     cur_visto
-        lda     [puntatore],y
-        sta     cur_cella
+        lda     cur_shown
+        bne     @remove
+        inc     cur_shown
+        lda     [pointer],y
+        sta     cur_cell
         and     #$00FF
         eor     #$0080
-        ora     attributo
-        sta     [puntatore],y
-@fatto: rts
-@togli: stz     cur_visto
-        lda     cur_cella
-        sta     [puntatore],y
+        ora     attribute
+        sta     [pointer],y
+@done:  rts
+@remove: stz     cur_shown
+        lda     cur_cell
+        sta     [pointer],y
         rts
 
 ; ---------------------------------------------------------------------------
-; CHRIN: la prima chiamata fa scrivere una riga sullo schermo, fino a RETURN.
-; Questa e le successive ne restituiscono i caratteri uno per volta; l'ultimo è
-; 13. Il cursore resta sulla riga: è chi chiama ad andare a capo.
+; CHRIN: the first call lets a line be typed on the screen, until RETURN. This call and the
+; following ones return its characters one at a time; the last is 13. The cursor stays on
+; the line: it is up to the caller to go to a new line.
 k_chrin:
-        entra
-        lda     da_disp
-        beq     @tastiera
+        enter
+        lda     in_device
+        beq     @keyboard
         lsr
-        bne     @schermo
-        jsr     leggi_carattere
+        bne     @screen
+        jsr     read_char
         bcc     :+
-        jmp     uscita_errore
+        jmp     leave_error
 :       sta     S_A,s
-        jmp     uscita_ok
-@schermo:                               ; dal cursore alla fine del testo
-        lda     lettura
-        bne     @prossimo
-        jsr     cella_cursore
-        stx     leggi_ora
-        inc     lettura
-        bra     @limite
-@tastiera:
-        lda     lettura
-        bne     @prossimo
-        lda     riga
-        sta     inizio_r
-        lda     colonna
-        sta     inizio_c
+        jmp     leave_ok
+@screen:                                ; from the cursor to the end of the text
+        lda     reading
+        bne     @nextkey
+        jsr     cursor_cell
+        stx     read_pos
+        inc     reading
+        bra     @limit
+@keyboard:
+        lda     reading
+        bne     @nextkey
+        lda     row
+        sta     start_r
+        lda     column
+        sta     start_c
         inc     editor
-        cli                             ; la tastiera vive di interrupt
-@tasto: jsr     aspetta_tasto
+        cli                             ; the keyboard lives on interrupts
+@key:   jsr     wait_key
         cmp     #13
-        beq     @scritta
+        beq     @written
         cmp     #141
-        beq     @scritta
-        jsr     stampa
-        bra     @tasto
+        beq     @written
+        jsr     print
+        bra     @key
 
-; Si legge tutto il testo sotto il cursore. Se è quello in cui è cominciato
-; l'inserimento si parte da lì, così una domanda già sulla riga resta fuori.
-@scritta:
+; The whole text under the cursor is read. If it is the one where typing started, reading
+; starts from there, so a prompt already on the line is left out.
+@written:
         stz     editor
-        stz     virgolette
-        stz     inserimenti
-        inc     lettura
-        lda     riga
-        jsr     prima_riga
+        stz     quotes
+        stz     inserts
+        inc     reading
+        lda     row
+        jsr     first_row
         sta     tmp3
-        lda     inizio_r
-        jsr     prima_riga
+        lda     start_r
+        jsr     first_row
         cmp     tmp3
-        bne     @intera
-        lda     inizio_r
-        jsr     per_riga
-        sta     leggi_ora
-        lda     inizio_c
+        bne     @whole
+        lda     start_r
+        jsr     times_row
+        sta     read_pos
+        lda     start_c
         asl
-        adc     leggi_ora
+        adc     read_pos
         bra     :+
-@intera:
+@whole:
         lda     tmp3
-        jsr     per_riga
-:       sta     leggi_ora
-@limite:
-        jsr     fine_testo              ; senza gli spazi in fondo
+        jsr     times_row
+:       sta     read_pos
+@limit:
+        jsr     text_end                ; without the trailing spaces
         tax
-:       lda     f:MAPPA,x
+:       lda     f:MAP,x
         and     #$00FF
         cmp     #' '
         bne     :+
-        cpx     leggi_ora
-        beq     @vuota
+        cpx     read_pos
+        beq     @empty
         dex
         dex
         bra     :-
 :       inx
         inx
-@vuota: stx     leggi_fine
+@empty: stx     read_end
 
-@prossimo:
-        ldx     leggi_ora
-        cpx     leggi_fine
-        beq     @finita
-        jsr     rileggi
-        inc     leggi_ora
-        inc     leggi_ora
+@nextkey:
+        ldx     read_pos
+        cpx     read_end
+        beq     @finished
+        jsr     read_back
+        inc     read_pos
+        inc     read_pos
         bra     :+
-@finita:
-        stz     lettura
-        stz     virgolette
+@finished:
+        stz     reading
+        stz     quotes
         lda     #13
 :       sta     S_A,s
-        jmp     uscita_ok
+        jmp     leave_ok
 
-; Codice del carattere nella cella X. Le lettere inverse tra virgolette tornano
-; codici di controllo.
-rileggi:
-        lda     f:MAPPA,x
+; Code of the character in cell X. Reversed letters inside quotes become control codes
+; again.
+read_back:
+        lda     f:MAP,x
         and     #$00FF
         cmp     #$0080
-        bcc     @diritto
+        bcc     @direct
         and     #$007F
-        ldy     virgolette
-        beq     @diritto
+        ldy     quotes
+        beq     @direct
         cmp     #64
-        bcc     @diritto
+        bcc     @direct
         cmp     #96
         and     #$001F
-        bcc     @fatto
+        bcc     @done
         ora     #$0080
         rts
-@diritto:
+@direct:
         cmp     #$22
         bne     :+
-        lda     virgolette
+        lda     quotes
         eor     #$0001
-        sta     virgolette
+        sta     quotes
         lda     #$22
         rts
 :       cmp     #127
         beq     @pi
         cmp     #32
-        bcc     @grafico
-        cmp     #97                     ; minuscole: da 193 a 218
-        bcc     @fatto
+        bcc     @graphic
+        cmp     #97                     ; lowercase: from 193 to 218
+        bcc     @done
         cmp     #123
-        bcs     @fatto
+        bcs     @done
         adc     #96
-@fatto: rts
+@done:  rts
 @pi:    lda     #255
         rts
-@grafico:
+@graphic:
         phx
         tax
-        lda     f:codici_grafici,x
+        lda     f:graphics_codes,x
         and     #$00FF
         plx
         rts
 
-; GETIN: toglie un carattere dal buffer di tastiera. A = 0 e Z = 1 se è vuoto.
+; GETIN: takes a character from the keyboard buffer. A = 0 and Z = 1 if it is empty.
 k_getin:
-        entra
-        lda     da_disp
+        enter
+        lda     in_device
         dec
-        beq     @nastro
-        jsr     prendi
+        beq     @tape
+        jsr     take
         sta     S_A,s
-        jmp     uscita_z
-@nastro:
-        jsr     leggi_carattere
+        jmp     leave_z
+@tape:
+        jsr     read_char
         bcc     :+
-        jmp     uscita_errore
+        jmp     leave_error
 :       sta     S_A,s
         lda     S_P,s
         and     #$FFFE
         sta     S_P,s
-        jmp     uscita_z
+        jmp     leave_z
 
-aspetta_tasto:
-        jsr     cursore_su
-:       lda     n_tasti
+wait_key:
+        jsr     cursor_up
+:       lda     n_keys
         bne     :+
         wai
         bra     :-
-:       jsr     cursore_via
-prendi:
-        lda     n_tasti
-        beq     @vuoto
+:       jsr     remove_cursor
+take:
+        lda     n_keys
+        beq     @none
         php
         sei
-        ldx     testa
-        lda     coda,x
+        ldx     head
+        lda     queue,x
         and     #$00FF
         pha
         txa
         inc
         and     #$000F
-        sta     testa
-        dec     n_tasti
+        sta     head
+        dec     n_keys
         pla
         plp
-@vuoto: rts
+@none:  rts
 
-; STOP: Z = 1 se RUN/STOP è premuto, e in quel caso svuota il buffer. Legge
-; direttamente la tastiera, quindi funziona anche a interrupt disabilitati.
+; STOP: Z = 1 if RUN/STOP is pressed, and in that case it empties the buffer. It reads the
+; keyboard directly, so it works even with interrupts disabled.
 k_stop:
-        entra
-        jsr     stop_premuto
+        enter
+        jsr     stop_pressed
         bne     @no
-        stz     n_tasti
+        stz     n_keys
         lda     S_P,s
         ora     #$0002
         bra     :+
 @no:    lda     S_P,s
         and     #$FFFD
 :       sta     S_P,s
-        jmp     uscita
+        jmp     leave
 
-stop_premuto:
+stop_pressed:
         php
         sei
         sep     #$20
         .a8
-        lda     CIA1_PRA                ; un NMI può interrompere la scansione
+        lda     CIA1_PRA                ; an NMI may interrupt the scan
         pha
         lda     #$7F
         sta     CIA1_PRA
@@ -1348,29 +1348,29 @@ stop_premuto:
         rts
 
 ; ---------------------------------------------------------------------------
-; RDTIM e SETTIM: orologio in sessantesimi di secondo, 16 bit bassi in A e il
-; resto in X. A mezzanotte riparte da zero.
+; RDTIM and SETTIM: clock in sixtieths of a second, low 16 bits in A and the rest in X.
+; At midnight it restarts from zero.
 k_rdtim:
-        entra
+        enter
         php
         sei
-        lda     orologio
-        ldx     orologio + 2
+        lda     jiffies
+        ldx     jiffies + 2
         plp
         sta     S_A,s
         txa
         sta     S_X,s
-        jmp     uscita
+        jmp     leave
 
 k_settim:
-        entra
+        enter
         sei
-        sta     orologio
-        stx     orologio + 2
-        jmp     uscita
+        sta     jiffies
+        stx     jiffies + 2
+        jmp     leave
 
 ; ---------------------------------------------------------------------------
-; Interrupt a 60 Hz: orologio, cursore e tastiera.
+; 60 Hz interrupt: clock, cursor and keyboard.
 irq_base:
         rep     #$30
         pha
@@ -1378,25 +1378,25 @@ irq_base:
         phy
         phb
         phd
-        pagina_kernal
+        kernal_page
         sep     #$20
         .a8
         lda     CIA1_ICR
         lsr
         rep     #$20
         .a16
-        bcc     @altro
-        jsr     avanza_orologio
-        jsr     lampeggia
-        jsr     tastiera
-        jsr     registratore
-        bra     fine_interrupt
-@altro: sep     #$20                    ; chip video: la lettura annulla la richiesta
+        bcc     @other
+        jsr     advance_clock
+        jsr     blink
+        jsr     keyboard
+        jsr     recorder
+        bra     end_interrupt
+@other: sep     #$20                    ; video chip: reading cancels the request
         .a8
-        lda     PPU_STATO
+        lda     PPU_STATUS
         rep     #$20
         .a16
-fine_interrupt:
+end_interrupt:
         pld
         plb
         ply
@@ -1404,21 +1404,21 @@ fine_interrupt:
         pla
         rti
 
-avanza_orologio:                        ; conserva X e Y
-        inc     orologio
+advance_clock:                          ; preserves X and Y
+        inc     jiffies
         bne     :+
-        inc     orologio + 2
-:       lda     orologio + 2
-        cmp     #.hiword(GIORNO)
+        inc     jiffies + 2
+:       lda     jiffies + 2
+        cmp     #.hiword(DAY)
         bcc     :+
-        lda     orologio
-        cmp     #.loword(GIORNO)
+        lda     jiffies
+        cmp     #.loword(DAY)
         bcc     :+
-        stz     orologio
-        stz     orologio + 2
+        stz     jiffies
+        stz     jiffies + 2
 :       rts
 
-; RESTORE: con RUN/STOP riparte, da solo non fa nulla.
+; RESTORE: with RUN/STOP it restarts, alone it does nothing.
 nmi_base:
         rep     #$30
         pha
@@ -1426,19 +1426,19 @@ nmi_base:
         phy
         phb
         phd
-        pagina_kernal
+        kernal_page
         sep     #$20
         .a8
         lda     CIA2_ICR
         rep     #$20
         .a16
-        jsr     stop_premuto
-        bne     fine_interrupt
-        jmp     riparti
+        jsr     stop_pressed
+        bne     end_interrupt
+        jmp     restart
 
-; Scansione della tastiera. Ogni tasto appena premuto finisce nel buffer, anche
-; se altri sono ancora giù; l'ultimo si ripete.
-tastiera:
+; Keyboard scan. Every newly pressed key goes into the buffer, even if others are still
+; down; the last one repeats.
+keyboard:
         sep     #$20
         .a8
         ldx     #0
@@ -1447,7 +1447,7 @@ tastiera:
         pha
         lda     CIA1_PRB
         eor     #$FF
-        sta     adesso,x
+        sta     now,x
         pla
         sec
         rol
@@ -1455,157 +1455,157 @@ tastiera:
         cpx     #8
         bne     :-
 
-; SHIFT, C= e CTRL scelgono la tabella dei codici.
+; SHIFT, C= and CTRL select the code table.
         ldy     #0
-        lda     adesso + 1
-        and     #$80                    ; SHIFT sinistro
-        sta     nuovi
-        lda     adesso + 6
-        and     #$10                    ; SHIFT destro
-        ora     nuovi
-        sta     nuovi
+        lda     now + 1
+        and     #$80                    ; left SHIFT
+        sta     fresh
+        lda     now + 6
+        and     #$10                    ; right SHIFT
+        ora     fresh
+        sta     fresh
         beq     :+
         ldy     #64
-:       lda     adesso + 7
+:       lda     now + 7
         and     #$20                    ; C=
-        beq     @separati
+        beq     @separate
         ldy     #128
-        lda     nuovi
-        beq     @separati
-        lda     insieme                 ; C= e SHIFT insieme scambiano le lettere
+        lda     fresh
+        beq     @separate
+        lda     both_shifts             ; C= and SHIFT together swap the letters
         bne     @ctrl
-        inc     insieme
-        lda     modo
+        inc     both_shifts
+        lda     mode
         eor     #1
-        sta     modo
+        sta     mode
         bra     @ctrl
-@separati:
-        stz     insieme
-@ctrl:  lda     adesso + 7
+@separate:
+        stz     both_shifts
+@ctrl:  lda     now + 7
         and     #$04
         beq     :+
         ldy     #192
-:       sty     strato
-        lda     adesso + 1
+:       sty     layer
+        lda     now + 1
         and     #$7F
-        sta     adesso + 1
-        lda     adesso + 6
+        sta     now + 1
+        lda     now + 6
         and     #$EF
-        sta     adesso + 6
-        lda     adesso + 7
-        sta     tasto_stop
+        sta     now + 6
+        lda     now + 7
+        sta     stop_key
         and     #$DB
-        sta     adesso + 7
+        sta     now + 7
 
-        dec     rip_conta
+        dec     rep_count
         ldx     #0
-@linea: lda     prima,x
+@line:  lda     before,x
         eor     #$FF
-        and     adesso,x
-        sta     nuovi
-        lda     adesso,x
-        sta     prima,x
-        lda     nuovi
-        beq     @dopo
+        and     now,x
+        sta     fresh
+        lda     now,x
+        sta     before,x
+        lda     fresh
+        beq     @after
         rep     #$20
         .a16
         txa
         asl
         asl
         asl
-        tay                             ; posizione del primo tasto della linea
+        tay                             ; position of the first key of the line
         sep     #$20
         .a8
-@bit:   lsr     nuovi
+@bit:   lsr     fresh
         bcc     :+
-        sty     rip_tasto
-        lda     #RITARDO
-        sta     rip_conta
+        sty     rep_key
+        lda     #REPEAT_DELAY
+        sta     rep_count
         phx
-        jsr     accoda
+        jsr     enqueue
         plx
 :       iny
-        lda     nuovi
+        lda     fresh
         bne     @bit
-@dopo:  inx
+@after: inx
         cpx     #8
-        bne     @linea
+        bne     @line
 
         rep     #$20
         .a16
-        lda     rip_tasto
-        bmi     @fatto
+        lda     rep_key
+        bmi     @done
         lsr
         lsr
         lsr
         tax
-        lda     rip_tasto
+        lda     rep_key
         and     #$0007
         tay
-        lda     adesso,x
+        lda     now,x
 :       dey
         bmi     :+
         lsr
         bra     :-
 :       lsr
         bcs     :+
-        lda     #$FFFF                  ; lasciato
-        sta     rip_tasto
+        lda     #$FFFF                  ; released
+        sta     rep_key
         rts
-:       lda     rip_conta
+:       lda     rep_count
         and     #$00FF
-        bne     @fatto
-        lda     #OGNI
-        sta     rip_conta
-        ldy     rip_tasto
+        bne     @done
+        lda     #REPEAT_EVERY
+        sta     rep_count
+        ldy     rep_key
         sep     #$20
         .a8
-        jsr     accoda
+        jsr     enqueue
         rep     #$20
         .a16
-@fatto: rts
+@done:  rts
 
-accoda:                                 ; tasto alla posizione Y; A a 8 bit
+enqueue:                                ; key at position Y; 8-bit A
         .a8
         rep     #$20
         .a16
-        lda     n_tasti
-        cmp     #MAX_TASTI
-        bcs     @fatto
+        lda     n_keys
+        cmp     #MAX_KEYS
+        bcs     @done
         tya
-        ora     strato
+        ora     layer
         tax
-        lda     f:codici_tasti,x
+        lda     f:key_codes,x
         and     #$00FF
         cmp     #$00FF
-        beq     @fatto
-        ldx     modo
-        beq     @pronto
+        beq     @done
+        ldx     mode
+        beq     @ready
         cmp     #65
-        bcc     @pronto
+        bcc     @ready
         cmp     #91
-        bcc     @scambia
+        bcc     @swap
         cmp     #193
-        bcc     @pronto
+        bcc     @ready
         cmp     #219
-        bcs     @pronto
-@scambia:
+        bcs     @ready
+@swap:
         eor     #$0080
-@pronto:
+@ready:
         pha
-        lda     testa
+        lda     head
         clc
-        adc     n_tasti
+        adc     n_keys
         and     #$000F
         tax
         pla
         sep     #$20
         .a8
-        sta     coda,x
+        sta     queue,x
         rep     #$20
         .a16
-        inc     n_tasti
-@fatto: sep     #$20
+        inc     n_keys
+@done:  sep     #$20
         .a8
         rts
 
@@ -1613,30 +1613,30 @@ accoda:                                 ; tasto alla posizione Y; A a 8 bit
         .include "file.s"
 
 ; ---------------------------------------------------------------------------
-; Tabelle. Quelle in dati/ le prepara strumenti/costruisci-rom.ts.
-controlli:                              ; codici 0-31, poi 128-159
-        .addr   nulla, nulla, nulla, nulla, nulla, colore, nulla, nulla
-        .addr   nulla, nulla, nulla, nulla, nulla, nulla, minuscole, nulla
-        .addr   nulla, scendi, inverso_si, casa, cancella, nulla, nulla, nulla
-        .addr   nulla, nulla, nulla, nulla, colore, destra, colore, colore
-        .addr   nulla, colore, nulla, nulla, nulla, nulla, nulla, nulla
-        .addr   nulla, nulla, nulla, nulla, nulla, nulla, maiuscole, nulla
-        .addr   colore, su, inverso_no, pulisci, inserisci, colore, colore, colore
-        .addr   colore, colore, colore, colore, colore, sinistra, colore, colore
+; Tables. Those in data/ are prepared by tools/build-rom.ts.
+controls:                               ; codes 0-31, then 128-159
+        .addr   no_op, no_op, no_op, no_op, no_op, color, no_op, no_op
+        .addr   no_op, no_op, no_op, no_op, no_op, no_op, lowercase, no_op
+        .addr   no_op, go_down, reverse_on, home, delete, no_op, no_op, no_op
+        .addr   no_op, no_op, no_op, no_op, color, right, color, color
+        .addr   no_op, color, no_op, no_op, no_op, no_op, no_op, no_op
+        .addr   no_op, no_op, no_op, no_op, no_op, no_op, uppercase, no_op
+        .addr   color, up, reverse_off, clear_screen, insert, color, color, color
+        .addr   color, color, color, color, color, left, color, color
 
-; Nero, bianco, rosso, ciano, viola, verde, blu, giallo; poi arancio, marrone,
-; rosso chiaro, grigio scuro, grigio, verde chiaro, blu chiaro, grigio chiaro.
-codici_colore:
+; Black, white, red, cyan, purple, green, blue, yellow; then orange, brown, light red,
+; dark gray, gray, light green, light blue, light gray.
+color_codes:
         .byte   144, 5, 28, 159, 156, 30, 31, 158
         .byte   129, 149, 150, 151, 152, 153, 154, 155
-palette_colore:
+palette_colors:
         .byte   0, 1, 2, 3, 4, 5, 6, 7
         .byte   7, 2, 2, 0, 1, 5, 3, 1
 
-glifi_alti:     .incbin "dati/glifi.bin"        ; codici 160-255
-codici_grafici: .incbin "dati/grafici.bin"      ; glifi 0-31
-codici_tasti:   .incbin "dati/tasti.bin"        ; 4 tabelle da 64
+high_glyphs:     .incbin "data/glyphs.bin"      ; codes 160-255
+graphics_codes: .incbin "data/graphics.bin"     ; glyphs 0-31
+key_codes:   .incbin "data/keys.bin"            ; 4 tables of 64
 
         .export font
         .segment "FONT"
-font:   .incbin "dati/font.bin"
+font:   .incbin "data/font.bin"

@@ -1,21 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { C24, type Opzioni } from '../src/macchina/c24.ts';
-import { combinazione, codiceKernal, daListato, posizione, CODICI_TASTI } from '../src/macchina/tastiera.ts';
+import { C24, type Options } from '../src/machine/c24.ts';
+import { combination, kernalCode, fromListing, position, KEY_CODES } from '../src/machine/keyboard.ts';
 import { ROM } from '../src/rom/rom.ts';
-import { FONT, GLIFI_ALTI, espandiFont } from '../src/rom/font.ts';
-import { MEMORIA_BASIC } from '../src/rom/basic.ts';
-import { indirizzoVoce, indirizzoVettore, FINESTRA, JUMP_TABLE, VOCI, type Voce } from '../src/rom/kernal.ts';
+import { FONT, HIGH_GLYPHS, expandFont } from '../src/rom/font.ts';
+import { BASIC_MEMORY } from '../src/rom/basic.ts';
+import { entryAddress, vectorAddress, WINDOW, JUMP_TABLE, ENTRIES, type Entry } from '../src/rom/kernal.ts';
 
-const MAPPA = FINESTRA.BANCO * 0x10000 + FINESTRA.MAPPA;
-const { PROGRAMMA, VARIABILI } = MEMORIA_BASIC;
-const FERMATA = 0x020001; // qui tornano le routine chiamate dai test: STP
-const RIPOSO = 0x020010;  // CLI, WAI, BRA: programma che lascia lavorare il Kernal
+const MAP = WINDOW.BANK * 0x10000 + WINDOW.MAP;
+const { PROGRAM, VARIABLES } = BASIC_MEMORY;
+const HALT = 0x020001; // the routines called by the tests return here: STP
+const IDLE = 0x020010;  // CLI, WAI, BRA: a program that lets the Kernal work
 
-interface Registri { a?: number; x?: number; y?: number; c?: boolean; m?: boolean; xf?: boolean; i?: boolean }
+interface Registers { a?: number; x?: number; y?: number; c?: boolean; m?: boolean; xf?: boolean; i?: boolean }
 
-// RAM piena di valori a caso ma ripetibili, come all'accensione di una vera DRAM.
-function sporca(ram: Uint8Array): void {
+// RAM full of random but repeatable values, as when a real DRAM is powered on.
+function fillWithNoise(ram: Uint8Array): void {
   let v = 12345;
   for (let i = 0; i < ram.length; i++) {
     v = (Math.imul(v, 1103515245) + 12345) >>> 0;
@@ -23,599 +23,599 @@ function sporca(ram: Uint8Array): void {
   }
 }
 
-class Prova {
+class Rig {
   readonly m: C24;
 
-  constructor(opzioni: Partial<Opzioni> = {}) {
-    this.m = new C24({ rom: ROM, ...opzioni });
-    sporca(this.m.ram);
+  constructor(options: Partial<Options> = {}) {
+    this.m = new C24({ rom: ROM, ...options });
+    fillWithNoise(this.m.ram);
   }
 
-  quadri(n: number): this {
+  frames(n: number): this {
     const { cpu } = this.m;
     if (cpu.stopped) {
-      Object.assign(cpu, { s: 0x1e00, pbr: RIPOSO >> 16, pc: RIPOSO & 0xffff, stopped: false });
+      Object.assign(cpu, { s: 0x1e00, pbr: IDLE >> 16, pc: IDLE & 0xffff, stopped: false });
       cpu.setP(0);
     }
-    for (let i = 0; i < n; i++) this.m.eseguiQuadro();
+    for (let i = 0; i < n; i++) this.m.runFrame();
     return this;
   }
 
-  // Accende e aspetta che il Kernal legga la tastiera.
-  accendi(): this { return this.quadri(10); }
+  // Powers on and waits for the Kernal to read the keyboard.
+  powerOn(): this { return this.frames(10); }
 
-  // Accende e lascia il Kernal senza programma, per chiamarne le voci.
-  soloKernal(): this {
-    this.accendi();
-    this.m.ram[FERMATA] = 0xdb;
-    this.m.ram.set([0x58, 0xcb, 0x80, 0xfd], RIPOSO);
-    this.chiama('IOINIT');
-    this.chiama('CINT');
+  // Powers on and leaves the Kernal without a program, to call its entries.
+  kernalOnly(): this {
+    this.powerOn();
+    this.m.ram[HALT] = 0xdb;
+    this.m.ram.set([0x58, 0xcb, 0x80, 0xfd], IDLE);
+    this.call('IOINIT');
+    this.call('CINT');
     return this;
   }
 
-  esegui(fino: () => boolean): void {
+  run(upTo: () => boolean): void {
     const { m } = this;
-    let quadro = m.ppu.quadri;
-    let limite = 3000;
-    while (!fino()) {
-      m.passo();
-      if (m.ppu.quadri === quadro) continue;
-      quadro = m.ppu.quadri;
-      m.tastiera.quadro();
-      if (--limite === 0) throw new Error('Il programma non finisce');
+    let frame = m.ppu.frames;
+    let limit = 3000;
+    while (!upTo()) {
+      m.step();
+      if (m.ppu.frames === frame) continue;
+      frame = m.ppu.frames;
+      m.keyboard.frame();
+      if (--limit === 0) throw new Error('The program does not end');
     }
   }
 
-  chiamaIndirizzo(indirizzo: number, r: Registri = {}): C24['cpu'] {
+  callAddress(address: number, r: Registers = {}): C24['cpu'] {
     const { cpu, ram } = this.m;
-    this.esegui(() => cpu.waiting || cpu.stopped); // finisce un interrupt a metà
-    Object.assign(cpu, { a: 0, x: 0, y: 0, s: 0x1e00, d: 0x1234, dbr: 0x05, pbr: 0, pc: indirizzo, stopped: false, waiting: false });
+    this.run(() => cpu.waiting || cpu.stopped); // finishes a half-done interrupt
+    Object.assign(cpu, { a: 0, x: 0, y: 0, s: 0x1e00, d: 0x1234, dbr: 0x05, pbr: 0, pc: address, stopped: false, waiting: false });
     cpu.setP(0);
     Object.assign(cpu, r);
-    const ritorno = FERMATA - 1; // RTL aggiunge 1
-    ram.set([ritorno & 0xff, ritorno >> 8 & 0xff, ritorno >> 16], 0x1dfe);
+    const returned = HALT - 1; // RTL adds 1
+    ram.set([returned & 0xff, returned >> 8 & 0xff, returned >> 16], 0x1dfe);
     cpu.s = 0x1dfd;
-    this.esegui(() => cpu.stopped);
-    assert.equal(cpu.s, 0x1e00, 'stack in ordine');
+    this.run(() => cpu.stopped);
+    assert.equal(cpu.s, 0x1e00, 'stack in order');
     return cpu;
   }
 
-  chiama(voce: Voce, r: Registri = {}) { return this.chiamaIndirizzo(indirizzoVoce(voce), r); }
+  call(entry: Entry, r: Registers = {}) { return this.callAddress(entryAddress(entry), r); }
 
-  stampa(...parti: (string | number)[]): this {
-    for (const parte of parti) {
-      const codici = typeof parte === 'number' ? [parte] : [...parte].map(codiceKernal);
-      for (const a of codici) this.chiama('CHROUT', { a });
+  print(...parts: (string | number)[]): this {
+    for (const part of parts) {
+      const codes = typeof part === 'number' ? [part] : [...part].map(kernalCode);
+      for (const a of codes) this.call('CHROUT', { a });
     }
     return this;
   }
 
-  // Legge una riga con CHRIN mentre qualcuno batte il testo.
-  leggiRiga(testo = '\n'): number[] {
-    this.m.tastiera.batti(testo);
-    const codici: number[] = [];
-    do codici.push(this.chiama('CHRIN').a); while (codici.at(-1) !== 13);
-    return codici.slice(0, -1);
+  // Reads a line with CHRIN while someone types the text.
+  readLine(text = '\n'): number[] {
+    this.m.keyboard.typeText(text);
+    const codes: number[] = [];
+    do codes.push(this.call('CHRIN').a); while (codes.at(-1) !== 13);
+    return codes.slice(0, -1);
   }
 
-  batti(testo: string): this {
-    this.m.tastiera.batti(testo);
-    while (this.m.tastiera.occupata) this.quadri(1);
-    return this.quadri(4);
+  typeText(text: string): this {
+    this.m.keyboard.typeText(text);
+    while (this.m.keyboard.busy) this.frames(1);
+    return this.frames(4);
   }
 
-  cella(riga: number, colonna: number): number {
-    const i = MAPPA + riga * 160 + colonna * 2;
+  cell(row: number, column: number): number {
+    const i = MAP + row * 160 + column * 2;
     return this.m.ram[i] | (this.m.ram[i + 1] << 8);
   }
 
-  // Testo di una riga; i caratteri inversi compaiono tra parentesi angolari.
-  riga(n: number): string {
-    let testo = '';
+  // Text of a row; reversed characters appear between angle brackets.
+  row(n: number): string {
+    let text = '';
     for (let c = 0; c < 80; c++) {
-      const g = this.cella(n, c) & 0xff;
-      const lettera = String.fromCharCode(g & 0x7f);
-      testo += g & 0x80 ? `<${lettera}>` : lettera;
+      const g = this.cell(n, c) & 0xff;
+      const letter = String.fromCharCode(g & 0x7f);
+      text += g & 0x80 ? `<${letter}>` : letter;
     }
-    return testo.trimEnd();
+    return text.trimEnd();
   }
 
-  get cursore(): [riga: number, colonna: number] {
-    const { x, y } = this.chiama('PLOT', { c: true });
+  get cursor(): [row: number, column: number] {
+    const { x, y } = this.call('PLOT', { c: true });
     return [x, y];
   }
 }
 
-const PULISCI = 147;
-const [SU, GIU, SINISTRA, DESTRA, CASA, DEL, INST] = [145, 17, 157, 29, 19, 20, 148];
+const CLEAR = 147;
+const [UP, DOWN, LEFT, RIGHT, HOME, DEL, INST] = [145, 17, 157, 29, 19, 20, 148];
 
-test('accensione con la RAM sporca: titolo, READY. e cursore', () => {
+test('power-on with dirty RAM: title, READY. and cursor', () => {
   for (const standard of ['NTSC', 'PAL'] as const) {
-    const p = new Prova({ standard }).accendi();
-    assert.match(p.riga(1), /C24 BASIC 2\.5 +1024K RAM/);
-    assert.equal(p.riga(5), 'READY.');
-    for (const r of [0, 2, 4, 7, 15, 24]) assert.equal(p.riga(r), '', `riga ${r}`);
-    assert.equal(p.riga(3), '63471 BYTES FOR PROGRAM,62463 FOR VARIABLES');
-    const viste = new Set(Array.from({ length: 50 }, () => { p.quadri(1); return p.riga(6); }));
-    assert.deepEqual([...viste].sort(), ['', '< >'], 'il cursore lampeggia');
+    const p = new Rig({ standard }).powerOn();
+    assert.match(p.row(1), /C24 BASIC 2\.5 +1024K RAM/);
+    assert.equal(p.row(5), 'READY.');
+    for (const r of [0, 2, 4, 7, 15, 24]) assert.equal(p.row(r), '', `row ${r}`);
+    assert.equal(p.row(3), '63471 BYTES FOR PROGRAM,62463 FOR VARIABLES');
+    const seen = new Set(Array.from({ length: 50 }, () => { p.frames(1); return p.row(6); }));
+    assert.deepEqual([...seen].sort(), ['', '< >'], 'the cursor blinks');
   }
 });
 
-test('il primo quadro acceso è già giusto: niente sprite, righe di testo complete', () => {
-  const p = new Prova();
-  while (!p.m.ppu.reg[0]) p.m.passo();
+test('the first frame with video on is already right: no sprites, complete text rows', () => {
+  const p = new Rig();
+  while (!p.m.ppu.reg[0]) p.m.step();
   assert.equal(p.m.ppu.reg[0], 3);
-  p.quadri(1); // finisce il VBlank in cui si è acceso
+  p.frames(1); // finishes the VBlank in which it was turned on
   const m = p.m;
-  while (m.ppu.linea < 200) m.passo();
-  assert.equal(Math.max(...m.ppu.spriteLinea), 0);
-  const [sfondo] = m.ppu.rgba;
-  assert.ok(m.ppu.pixel.subarray(0, 8 * 640).every((c) => c === sfondo), 'la prima riga è vuota');
+  while (m.ppu.line < 200) m.step();
+  assert.equal(Math.max(...m.ppu.spritesOnLine), 0);
+  const [background] = m.ppu.rgba;
+  assert.ok(m.ppu.pixels.subarray(0, 8 * 640).every((c) => c === background), 'the first row is empty');
 });
 
-test('all\'accensione Kernal e BASIC scrivono solo nella loro memoria', () => {
-  const p = new Prova();
-  const prima = p.m.ram.slice();
-  p.accendi();
-  const fuori = new Set<string>();
+test('at power-on Kernal and BASIC write only to their own memory', () => {
+  const p = new Rig();
+  const before = p.m.ram.slice();
+  p.powerOn();
+  const outside = new Set<string>();
   p.m.ram.forEach((v, i) => {
-    if (v === prima[i]) return;
-    const suo = (i >= 0x0200 && i < 0x0400) || (i >= 0x1f00 && i < 0x2000)
-      || (i >= MAPPA && i < MAPPA + 4000)
+    if (v === before[i]) return;
+    const own = (i >= 0x0200 && i < 0x0400) || (i >= 0x1f00 && i < 0x2000)
+      || (i >= MAP && i < MAP + 4000)
       || (i >= 0x11000 && i < 0x13300)
-      || i < 0x80 || (i >= PROGRAMMA - 1 && i < PROGRAMMA + 3)
-      || (i >= 0x30100 && i < 0x30350) || (i >= 0x30700 && i < VARIABILI);
-    if (!suo) fuori.add((i >> 8).toString(16));
+      || i < 0x80 || (i >= PROGRAM - 1 && i < PROGRAM + 3)
+      || (i >= 0x30100 && i < 0x30350) || (i >= 0x30700 && i < VARIABLES);
+    if (!own) outside.add((i >> 8).toString(16));
   });
-  assert.deepEqual([...fuori], []);
+  assert.deepEqual([...outside], []);
 });
 
-test('CINT prepara font, metà inversa, palette e sprite nascosti', () => {
-  const { m } = new Prova().accendi();
-  const atteso = new Uint8Array(0x2000);
-  espandiFont(atteso, 0);
-  assert.deepEqual(m.ram.slice(0x11000, 0x13000), atteso);
-  assert.equal(atteso[128 * 32], 255 - FONT[0]);
+test('CINT prepares font, reversed half, palettes and hidden sprites', () => {
+  const { m } = new Rig().powerOn();
+  const expected = new Uint8Array(0x2000);
+  expandFont(expected, 0);
+  assert.deepEqual(m.ram.slice(0x11000, 0x13000), expected);
+  assert.equal(expected[128 * 32], 255 - FONT[0]);
   for (let i = 0; i < 128; i++) assert.equal(m.ram[0x13000 + i * 6 + 2], 200);
-  for (let i = 8; i < 128; i += 8) assert.equal(m.ppu.palette[i], m.ppu.palette[0], 'stesso sfondo');
-  assert.equal(new Set(m.ppu.palette).size, 9, 'lo sfondo e 8 inchiostri');
+  for (let i = 8; i < 128; i += 8) assert.equal(m.ppu.palette[i], m.ppu.palette[0], 'same background');
+  assert.equal(new Set(m.ppu.palette).size, 9, 'the background and 8 inks');
 });
 
-test('le voci conservano i registri di chi chiama, a 8 e a 16 bit', () => {
-  const p = new Prova().soloKernal();
-  // Con questi registri il dispositivo è il 2, che non c'è: le voci dei file danno errore.
-  const errori: Partial<Record<Voce, number>> = { OPEN: 5, CHKIN: 3, CHKOUT: 3, LOAD: 5, SAVE: 5 };
+test('the entries preserve the registers of the caller, with 8 and 16 bits', () => {
+  const p = new Rig().kernalOnly();
+  // With these registers the device is 2, which is not there: the file entries give an error.
+  const errors: Partial<Record<Entry, number>> = { OPEN: 5, CHKIN: 3, CHKOUT: 3, LOAD: 5, SAVE: 5 };
   for (const [m, xf] of [[false, false], [true, false], [false, true], [true, true]]) {
-    for (const voce of VOCI) {
-      if (voce === 'CHRIN') continue;
-      const ingresso = { a: 0x0241, x: xf ? 0x02 : 0x0402, y: 0x34, c: false, m, xf, i: true };
-      const cpu = p.chiama(voce, ingresso);
-      const contesto = `${voce} m=${m} xf=${xf}`;
-      assert.deepEqual([cpu.m, cpu.xf, cpu.i, cpu.d, cpu.dbr], [m, xf, true, 0x1234, 0x05], contesto);
-      assert.equal(cpu.c, voce in errori, contesto);
-      if (!['GETIN', 'RDTIM', 'READST'].includes(voce)) assert.equal(cpu.a, errori[voce] ?? 0x0241, contesto);
-      if (voce !== 'RDTIM') assert.equal(cpu.x, ingresso.x, contesto);
-      assert.equal(cpu.y, 0x34, contesto);
+    for (const entry of ENTRIES) {
+      if (entry === 'CHRIN') continue;
+      const input = { a: 0x0241, x: xf ? 0x02 : 0x0402, y: 0x34, c: false, m, xf, i: true };
+      const cpu = p.call(entry, input);
+      const context = `${entry} m=${m} xf=${xf}`;
+      assert.deepEqual([cpu.m, cpu.xf, cpu.i, cpu.d, cpu.dbr], [m, xf, true, 0x1234, 0x05], context);
+      assert.equal(cpu.c, entry in errors, context);
+      if (!['GETIN', 'RDTIM', 'READST'].includes(entry)) assert.equal(cpu.a, errors[entry] ?? 0x0241, context);
+      if (entry !== 'RDTIM') assert.equal(cpu.x, input.x, context);
+      assert.equal(cpu.y, 0x34, context);
     }
   }
 });
 
-test('le voci libere della jump table tornano con C = 1', () => {
-  const p = new Prova().soloKernal();
-  for (let i = VOCI.length; i < 64; i++) assert.equal(p.chiamaIndirizzo(JUMP_TABLE + i * 4).c, true);
+test('the free entries of the jump table return with C = 1', () => {
+  const p = new Rig().kernalOnly();
+  for (let i = ENTRIES.length; i < 64; i++) assert.equal(p.callAddress(JUMP_TABLE + i * 4).c, true);
 });
 
-test('CHROUT scrive ogni carattere e CHRIN lo rilegge', () => {
-  const p = new Prova().soloKernal();
+test('CHROUT writes every character and CHRIN reads it back', () => {
+  const p = new Rig().kernalOnly();
   const ascii = Array.from({ length: 94 }, (_, i) => 33 + i);
-  const alti = Array.from({ length: 95 }, (_, i) => 161 + i);
-  for (const codice of [...ascii, ...alti]) {
-    if (codice === 34) continue;
-    p.stampa(PULISCI, codice);
-    const glifo = p.cella(0, 0) & 0xff;
-    assert.equal(glifo, codice < 127 ? codice : GLIFI_ALTI[codice - 160], `codice ${codice}`);
-    p.stampa(CASA);
-    const [letto] = p.leggiRiga();
-    p.stampa(PULISCI, letto);
-    assert.equal(p.cella(0, 0) & 0xff, glifo, `il codice riletto ${letto} dà lo stesso glifo di ${codice}`);
-    if (codice >= 161 && codice < 224) {
-      // Fanno eccezione i semigrafici che dividono il glifo con un altro.
-      const primo = 160 + GLIFI_ALTI.indexOf(glifo);
-      assert.equal(letto, glifo === 127 ? 255 : primo);
+  const highCodes = Array.from({ length: 95 }, (_, i) => 161 + i);
+  for (const code of [...ascii, ...highCodes]) {
+    if (code === 34) continue;
+    p.print(CLEAR, code);
+    const glyph = p.cell(0, 0) & 0xff;
+    assert.equal(glyph, code < 127 ? code : HIGH_GLYPHS[code - 160], `code ${code}`);
+    p.print(HOME);
+    const [reread] = p.readLine();
+    p.print(CLEAR, reread);
+    assert.equal(p.cell(0, 0) & 0xff, glyph, `the code read back ${reread} gives the same glyph as ${code}`);
+    if (code >= 161 && code < 224) {
+      // The exceptions are the graphics characters that share their glyph with another.
+      const first = 160 + HIGH_GLYPHS.indexOf(glyph);
+      assert.equal(reread, glyph === 127 ? 255 : first);
     }
   }
 });
 
-test('una riga battuta torna con i codici del C64', () => {
-  const p = new Prova().soloKernal();
-  assert.deepEqual(p.leggiRiga('print 10+2; però A\n'), [...'PRINT 10+2; PER'].map((l) => l.charCodeAt(0)).concat(242, 32, 193));
-  assert.deepEqual(p.leggiRiga('   \n'), [], 'gli spazi in fondo non contano');
+test('a typed line comes back with the C64 codes', () => {
+  const p = new Rig().kernalOnly();
+  assert.deepEqual(p.readLine('print 10+2; però A\n'), [...'PRINT 10+2; PER'].map((l) => l.charCodeAt(0)).concat(242, 32, 193));
+  assert.deepEqual(p.readLine('   \n'), [], 'trailing spaces do not count');
 });
 
-test('CHRIN non legge la domanda già scritta sulla riga', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI, 'nome? ');
-  assert.deepEqual(p.leggiRiga('ugo\n'), [...'UGO'].map((l) => l.charCodeAt(0)));
-  p.stampa(13, 'riga di prima', 13);
-  p.m.tastiera.battiTasti(...combinazione(String.fromCharCode(SU))!);
-  assert.deepEqual(p.leggiRiga('\n').length, 13, 'su un\'altra riga la legge tutta');
+test('CHRIN does not read the prompt already written on the line', () => {
+  const p = new Rig().kernalOnly().print(CLEAR, 'name? ');
+  assert.deepEqual(p.readLine('ugo\n'), [...'UGO'].map((l) => l.charCodeAt(0)));
+  p.print(13, 'previous row', 13);
+  p.m.keyboard.typeKeys(...combination(String.fromCharCode(UP))!);
+  assert.deepEqual(p.readLine('\n').length, 12, 'on another row it reads all of it');
 });
 
-test('colori, inverso e maiuscole', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI, 28, 'a', 18, 158, 'b', 146, 'c', 153, 'd');
-  assert.deepEqual([0, 1, 2, 3].map((c) => p.cella(0, c)), [0x0241, 0x0700 + 0xc2, 0x0743, 0x0544]);
-  p.stampa(18, 'x', 13, 'y');
-  assert.equal(p.riga(1), 'Y', 'RETURN spegne l\'inverso');
+test('colors, reverse and uppercase', () => {
+  const p = new Rig().kernalOnly().print(CLEAR, 28, 'a', 18, 158, 'b', 146, 'c', 153, 'd');
+  assert.deepEqual([0, 1, 2, 3].map((c) => p.cell(0, c)), [0x0241, 0x0700 + 0xc2, 0x0743, 0x0544]);
+  p.print(18, 'x', 13, 'y');
+  assert.equal(p.row(1), 'Y', 'RETURN turns off reverse');
 });
 
-test('movimenti del cursore e PLOT', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI);
-  assert.deepEqual(p.cursore, [0, 0]);
-  p.stampa(SU, SINISTRA);
-  assert.deepEqual(p.cursore, [0, 0], 'dall\'angolo non si esce');
-  p.stampa(GIU, GIU, DESTRA, SINISTRA, SINISTRA);
-  assert.deepEqual(p.cursore, [1, 79]);
-  p.stampa(DESTRA);
-  assert.deepEqual(p.cursore, [2, 0]);
-  p.chiama('PLOT', { x: 24, y: 79 });
-  assert.deepEqual(p.cursore, [24, 79]);
-  p.chiama('PLOT', { x: 25, y: 3 });
-  p.chiama('PLOT', { x: 3, y: 80 });
-  assert.deepEqual(p.cursore, [24, 79], 'fuori dallo schermo non succede nulla');
-  p.stampa(CASA);
-  assert.deepEqual(p.cursore, [0, 0]);
+test('cursor movements and PLOT', () => {
+  const p = new Rig().kernalOnly().print(CLEAR);
+  assert.deepEqual(p.cursor, [0, 0]);
+  p.print(UP, LEFT);
+  assert.deepEqual(p.cursor, [0, 0], 'there is no way out of the corner');
+  p.print(DOWN, DOWN, RIGHT, LEFT, LEFT);
+  assert.deepEqual(p.cursor, [1, 79]);
+  p.print(RIGHT);
+  assert.deepEqual(p.cursor, [2, 0]);
+  p.call('PLOT', { x: 24, y: 79 });
+  assert.deepEqual(p.cursor, [24, 79]);
+  p.call('PLOT', { x: 25, y: 3 });
+  p.call('PLOT', { x: 3, y: 80 });
+  assert.deepEqual(p.cursor, [24, 79], 'outside the screen nothing happens');
+  p.print(HOME);
+  assert.deepEqual(p.cursor, [0, 0]);
 });
 
-test('lo schermo scorre dall\'ultima riga', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI);
-  for (let i = 0; i < 30; i++) p.stampa(`riga ${i}`, 13);
-  assert.equal(p.riga(0), 'RIGA 6');
-  assert.equal(p.riga(23), 'RIGA 29');
-  assert.equal(p.riga(24), '');
-  assert.deepEqual(p.cursore, [24, 0]);
+test('the screen scrolls from the last row', () => {
+  const p = new Rig().kernalOnly().print(CLEAR);
+  for (let i = 0; i < 30; i++) p.print(`row ${i}`, 13);
+  assert.equal(p.row(0), 'ROW 6');
+  assert.equal(p.row(23), 'ROW 29');
+  assert.equal(p.row(24), '');
+  assert.deepEqual(p.cursor, [24, 0]);
 });
 
-test('un testo occupa fino a due righe e si rilegge intero', () => {
-  const p = new Prova().soloKernal();
-  for (const partenza of [0, 24]) {
-    p.stampa(PULISCI);
-    p.chiama('PLOT', { x: partenza, y: 0 });
-    const testo = 'abcdefghij'.repeat(12);
-    assert.equal(String.fromCharCode(...p.leggiRiga(`${testo}\n`)), testo.toUpperCase());
-    const prima = partenza ? 23 : 0;
-    assert.equal(p.riga(prima).length, 80);
-    assert.equal(p.riga(prima + 1).length, 40);
-    p.stampa(13);
-    assert.deepEqual(p.cursore, [partenza ? 24 : 2, 0], 'RETURN salta tutto il testo');
+test('a text takes up to two rows and is read back whole', () => {
+  const p = new Rig().kernalOnly();
+  for (const initial of [0, 24]) {
+    p.print(CLEAR);
+    p.call('PLOT', { x: initial, y: 0 });
+    const text = 'abcdefghij'.repeat(12);
+    assert.equal(String.fromCharCode(...p.readLine(`${text}\n`)), text.toUpperCase());
+    const before = initial ? 23 : 0;
+    assert.equal(p.row(before).length, 80);
+    assert.equal(p.row(before + 1).length, 40);
+    p.print(13);
+    assert.deepEqual(p.cursor, [initial ? 24 : 2, 0], 'RETURN skips the whole text');
   }
-  // Oltre 160 caratteri comincia un altro testo.
-  p.stampa(PULISCI);
-  assert.equal(p.leggiRiga(`${'x'.repeat(165)}\n`).length, 5);
+  // Beyond 160 characters another text starts.
+  p.print(CLEAR);
+  assert.equal(p.readLine(`${'x'.repeat(165)}\n`).length, 5);
 });
 
-test('scrivendo oltre la colonna 80 le righe sotto si spostano', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI, 13, 'sotto', CASA);
-  p.leggiRiga(`${'a'.repeat(83)}\n`);
-  assert.deepEqual([p.riga(1), p.riga(2)], ['AAA', 'SOTTO']);
-  // Un programma invece può sovrascrivere.
-  p.stampa(PULISCI, 13, 'sotto', CASA, 'b'.repeat(82));
-  assert.deepEqual([p.riga(1), p.riga(2)], ['BBTTO', '']);
+test('typing past column 80 the rows below shift', () => {
+  const p = new Rig().kernalOnly().print(CLEAR, 13, 'below', HOME);
+  p.readLine(`${'a'.repeat(83)}\n`);
+  assert.deepEqual([p.row(1), p.row(2)], ['AAA', 'BELOW']);
+  // A program, instead, can overwrite.
+  p.print(CLEAR, 13, 'below', HOME, 'b'.repeat(82));
+  assert.deepEqual([p.row(1), p.row(2)], ['BBLOW', '']);
 });
 
-test('DEL e INST', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI, 'abcd', SINISTRA, SINISTRA, DEL);
-  assert.equal(p.riga(0), 'ACD');
-  assert.deepEqual(p.cursore, [0, 1]);
-  p.stampa(INST, INST);
-  assert.equal(p.riga(0), 'A  CD');
-  p.stampa('x', GIU, 'y');
-  assert.equal(p.riga(0), 'AX<Q>YD', 'nei posti aperti i controlli si vedono');
-  p.stampa(PULISCI, 'x'.repeat(81), DEL, DEL);
-  assert.deepEqual([p.riga(0).length, p.riga(1), p.cursore], [79, '', [0, 79]], 'DEL risale alla riga sopra');
-  // INST su una riga piena ne apre una seconda, poi si ferma a 160.
-  p.stampa(PULISCI, 'y'.repeat(80));
-  p.stampa(CASA, INST);
-  assert.equal(p.riga(1), 'Y');
-  p.stampa(13, PULISCI, 'z'.repeat(159), 'w', CASA, INST); // RETURN chiude i posti aperti
-  assert.deepEqual([p.riga(0)[0], p.riga(1).at(-1)], ['Z', 'W']);
+test('DEL and INST', () => {
+  const p = new Rig().kernalOnly().print(CLEAR, 'abcd', LEFT, LEFT, DEL);
+  assert.equal(p.row(0), 'ACD');
+  assert.deepEqual(p.cursor, [0, 1]);
+  p.print(INST, INST);
+  assert.equal(p.row(0), 'A  CD');
+  p.print('x', DOWN, 'y');
+  assert.equal(p.row(0), 'AX<Q>YD', 'in opened spaces controls are visible');
+  p.print(CLEAR, 'x'.repeat(81), DEL, DEL);
+  assert.deepEqual([p.row(0).length, p.row(1), p.cursor], [79, '', [0, 79]], 'DEL goes back up to the row above');
+  // INST on a full row opens a second one, then stops at 160.
+  p.print(CLEAR, 'y'.repeat(80));
+  p.print(HOME, INST);
+  assert.equal(p.row(1), 'Y');
+  p.print(13, CLEAR, 'z'.repeat(159), 'w', HOME, INST); // RETURN closes the opened spaces
+  assert.deepEqual([p.row(0)[0], p.row(1).at(-1)], ['Z', 'W']);
 });
 
-test('tra virgolette i controlli si vedono e si rileggono', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI);
-  p.m.tastiera.batti('?"');
-  p.m.tastiera.battiTasti(...combinazione(String.fromCharCode(PULISCI))!);
-  p.m.tastiera.battiTasti(...combinazione(String.fromCharCode(28))!);
-  p.m.tastiera.battiTasti(...combinazione(String.fromCharCode(DESTRA))!);
-  assert.deepEqual(p.leggiRiga('a"\n'), [63, 34, PULISCI, 28, DESTRA, 65, 34]);
-  assert.equal(p.riga(0), '?"<s><\\><]>A"');
+test('inside quotes controls are visible and are read back', () => {
+  const p = new Rig().kernalOnly().print(CLEAR);
+  p.m.keyboard.typeText('?"');
+  p.m.keyboard.typeKeys(...combination(String.fromCharCode(CLEAR))!);
+  p.m.keyboard.typeKeys(...combination(String.fromCharCode(28))!);
+  p.m.keyboard.typeKeys(...combination(String.fromCharCode(RIGHT))!);
+  assert.deepEqual(p.readLine('a"\n'), [63, 34, CLEAR, 28, RIGHT, 65, 34]);
+  assert.equal(p.row(0), '?"<s><\\><]>A"');
 });
 
-test('GETIN: ogni tasto con ogni modificatore dà il codice della tabella', () => {
-  const p = new Prova().soloKernal();
-  const modificatori = [[], [posizione('SHIFT')], [posizione('C=')], [posizione('CTRL')]];
-  const speciali = new Set(['SHIFT', 'SHIFT DESTRO', 'C=', 'CTRL'].map(posizione));
-  for (let strato = 0; strato < 4; strato++) {
+test('GETIN: every key with every modifier gives the code of the table', () => {
+  const p = new Rig().kernalOnly();
+  const modifiers = [[], [position('SHIFT')], [position('C=')], [position('CTRL')]];
+  const special = new Set(['SHIFT', 'RIGHT SHIFT', 'C=', 'CTRL'].map(position));
+  for (let layer = 0; layer < 4; layer++) {
     for (let t = 0; t < 64; t++) {
-      if (speciali.has(t)) continue;
-      p.m.tastiera.battiTasti(...modificatori[strato], t);
-      p.quadri(5);
-      const atteso = CODICI_TASTI[strato * 64 + t];
-      const cpu = p.chiama('GETIN');
-      assert.equal(cpu.a, atteso === 255 ? 0 : atteso, `tasto ${t}, strato ${strato}`);
+      if (special.has(t)) continue;
+      p.m.keyboard.typeKeys(...modifiers[layer], t);
+      p.frames(5);
+      const expected = KEY_CODES[layer * 64 + t];
+      const cpu = p.call('GETIN');
+      assert.equal(cpu.a, expected === 255 ? 0 : expected, `key ${t}, layer ${layer}`);
       assert.equal(cpu.z, cpu.a === 0);
     }
   }
-  p.m.tastiera.battiTasti(posizione('SHIFT DESTRO'), posizione('A'));
-  p.quadri(5);
-  assert.equal(p.chiama('GETIN').a, 193);
+  p.m.keyboard.typeKeys(position('RIGHT SHIFT'), position('A'));
+  p.frames(5);
+  assert.equal(p.call('GETIN').a, 193);
 });
 
-test('tastiera: tasti sovrapposti, ripetizione e buffer pieno', () => {
-  const p = new Prova().soloKernal();
-  const presi = () => {
-    const codici: number[] = [];
-    for (let a = p.chiama('GETIN').a; a; a = p.chiama('GETIN').a) codici.push(a);
-    return String.fromCharCode(...codici);
+test('keyboard: overlapping keys, repetition and full buffer', () => {
+  const p = new Rig().kernalOnly();
+  const taken = () => {
+    const codes: number[] = [];
+    for (let a = p.call('GETIN').a; a; a = p.call('GETIN').a) codes.push(a);
+    return String.fromCharCode(...codes);
   };
-  const { tastiera } = p.m;
-  tastiera.premi('a', [posizione('A')]);
-  p.quadri(3);
-  tastiera.premi('b', [posizione('B')]);
-  p.quadri(3);
-  tastiera.lascia('a');
-  p.quadri(3);
-  tastiera.lascia('b');
-  p.quadri(30);
-  assert.equal(presi(), 'AB', 'il secondo tasto si sente anche se il primo è ancora giù');
+  const { keyboard } = p.m;
+  keyboard.press('a', [position('A')]);
+  p.frames(3);
+  keyboard.press('b', [position('B')]);
+  p.frames(3);
+  keyboard.release('a');
+  p.frames(3);
+  keyboard.release('b');
+  p.frames(30);
+  assert.equal(taken(), 'AB', 'the second key is detected even if the first is still down');
 
-  tastiera.premi('c', [posizione('C')]);
-  p.quadri(20);
-  assert.equal(presi(), 'C');
-  p.quadri(24);
-  tastiera.lascia('c');
-  p.quadri(10);
-  assert.match(presi(), /^C{4,6}$/, 'dopo 24 sessantesimi si ripete ogni 4');
+  keyboard.press('c', [position('C')]);
+  p.frames(20);
+  assert.equal(taken(), 'C');
+  p.frames(24);
+  keyboard.release('c');
+  p.frames(10);
+  assert.match(taken(), /^C{4,6}$/, 'after 24 sixtieths it repeats every 4');
 
-  // Chi scrive in fretta preme il tasto dopo quando quello con SHIFT è ancora giù.
-  tastiera.premi('1', combinazione('"')!);
-  tastiera.premi('2', combinazione('a')!);
-  tastiera.premi('3', combinazione('B')!);
-  p.quadri(10);
-  tastiera.lasciaTutti();
-  p.quadri(10);
-  assert.deepEqual([...presi()].map((l) => l.charCodeAt(0)), [34, 65, 194]);
+  // Fast typists press the next key when the one with SHIFT is still down.
+  keyboard.press('1', combination('"')!);
+  keyboard.press('2', combination('a')!);
+  keyboard.press('3', combination('B')!);
+  p.frames(10);
+  keyboard.releaseAll();
+  p.frames(10);
+  assert.deepEqual([...taken()].map((l) => l.charCodeAt(0)), [34, 65, 194]);
 
-  tastiera.batti('0123456789XYZ');
-  p.quadri(60);
-  assert.equal(presi(), '0123456789', 'il buffer tiene 10 tasti');
+  keyboard.typeText('0123456789XYZ');
+  p.frames(60);
+  assert.equal(taken(), '0123456789', 'the buffer holds 10 keys');
 });
 
-test('C= con SHIFT e CHR$(14) scambiano maiuscole e minuscole', () => {
-  const p = new Prova().soloKernal();
-  const lettera = () => { p.m.tastiera.batti('a'); p.quadri(5); return p.chiama('GETIN').a; };
-  assert.equal(lettera(), 65);
-  p.m.tastiera.battiTasti(posizione('SHIFT'), posizione('C='));
-  p.quadri(5);
-  assert.equal(lettera(), 193);
-  p.stampa(142);
-  assert.equal(lettera(), 65);
-  p.stampa(14);
-  assert.equal(lettera(), 193);
+test('C= with SHIFT and CHR$(14) swap uppercase and lowercase', () => {
+  const p = new Rig().kernalOnly();
+  const letter = () => { p.m.keyboard.typeText('a'); p.frames(5); return p.call('GETIN').a; };
+  assert.equal(letter(), 65);
+  p.m.keyboard.typeKeys(position('SHIFT'), position('C='));
+  p.frames(5);
+  assert.equal(letter(), 193);
+  p.print(142);
+  assert.equal(letter(), 65);
+  p.print(14);
+  assert.equal(letter(), 193);
 });
 
-test('STOP legge il tasto anche a interrupt disabilitati', () => {
-  const p = new Prova().soloKernal();
-  assert.equal(p.chiama('STOP', { i: true }).z, false);
-  p.m.tastiera.premi('s', [posizione('STOP')]);
-  p.m.tastiera.quadro();
-  assert.equal(p.chiama('STOP', { i: true }).z, true);
-  p.quadri(3);
-  assert.equal(p.chiama('STOP').z, true);
-  assert.equal(p.chiama('GETIN').a, 0, 'e svuota il buffer');
+test('STOP reads the key even with interrupts disabled', () => {
+  const p = new Rig().kernalOnly();
+  assert.equal(p.call('STOP', { i: true }).z, false);
+  p.m.keyboard.press('s', [position('STOP')]);
+  p.m.keyboard.frame();
+  assert.equal(p.call('STOP', { i: true }).z, true);
+  p.frames(3);
+  assert.equal(p.call('STOP').z, true);
+  assert.equal(p.call('GETIN').a, 0, 'and empties the buffer');
 });
 
-test('l\'orologio conta 60 volte al secondo in NTSC e in PAL', () => {
+test('the clock counts 60 times per second in NTSC and PAL', () => {
   for (const [standard, hz] of [['NTSC', 28_636_364 / 10], ['PAL', 28_375_160 / 10]] as const) {
-    const p = new Prova({ standard }).soloKernal();
-    p.chiama('SETTIM', { a: 0xfffe, x: 0 });
-    const inizio = p.m.cicli;
-    p.quadri(600);
-    const { a, x } = p.chiama('RDTIM');
-    const contati = (x << 16 | a) - 0xfffe;
-    assert.ok(Math.abs(contati - (p.m.cicli - inizio) / hz * 60) < 1.5, `${standard}: ${contati}`);
+    const p = new Rig({ standard }).kernalOnly();
+    p.call('SETTIM', { a: 0xfffe, x: 0 });
+    const start = p.m.cycles;
+    p.frames(600);
+    const { a, x } = p.call('RDTIM');
+    const counted = (x << 16 | a) - 0xfffe;
+    assert.ok(Math.abs(counted - (p.m.cycles - start) / hz * 60) < 1.5, `${standard}: ${counted}`);
   }
-  const p = new Prova().soloKernal();
-  p.chiama('SETTIM', { a: 0x19ff, x: 0x4f });
-  p.quadri(3);
-  const { a, x } = p.chiama('RDTIM');
-  assert.ok(x === 0 && a < 5, 'a mezzanotte riparte');
+  const p = new Rig().kernalOnly();
+  p.call('SETTIM', { a: 0x19ff, x: 0x4f });
+  p.frames(3);
+  const { a, x } = p.call('RDTIM');
+  assert.ok(x === 0 && a < 5, 'at midnight it restarts');
 });
 
-test('CURSOR e STROUT', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI);
-  p.chiama('CURSOR', { a: 1 });
-  p.quadri(3);
-  assert.equal(p.riga(0), '< >');
+test('CURSOR and STROUT', () => {
+  const p = new Rig().kernalOnly().print(CLEAR);
+  p.call('CURSOR', { a: 1 });
+  p.frames(3);
+  assert.equal(p.row(0), '< >');
   p.m.ram.set([72, 73, 13, 33, 0], 0x5fffe);
-  p.chiama('STROUT', { a: 0xfffe, x: 5 });
-  assert.deepEqual([p.riga(0), p.riga(1).slice(0, 1)], ['HI', '!'], 'il cursore non lascia tracce');
-  p.quadri(3);
-  p.chiama('CURSOR');
-  assert.equal(p.riga(1), '!');
+  p.call('STROUT', { a: 0xfffe, x: 5 });
+  assert.deepEqual([p.row(0), p.row(1).slice(0, 1)], ['HI', '!'], 'the cursor leaves no trace');
+  p.frames(3);
+  p.call('CURSOR');
+  assert.equal(p.row(1), '!');
 });
 
-test('file dello schermo e della tastiera con le voci del Kernal', () => {
-  const p = new Prova().soloKernal().stampa(PULISCI);
-  const apri = (a: number, x: number, y = 0) => {
-    p.chiama('SETLFS', { a, x, y });
-    return p.chiama('OPEN');
+test('screen and keyboard files with the Kernal entries', () => {
+  const p = new Rig().kernalOnly().print(CLEAR);
+  const openFile = (a: number, x: number, y = 0) => {
+    p.call('SETLFS', { a, x, y });
+    return p.call('OPEN');
   };
-  assert.equal(apri(5, 3).c, false);
-  assert.equal(apri(6, 0).c, false);
-  assert.deepEqual([apri(5, 3).c, p.chiama('OPEN').a], [true, 2], 'già aperto');
-  assert.equal(p.chiama('CHKOUT', { a: 0x1234, x: 5 }).a, 0x1234);
-  p.stampa('CIAO');
-  assert.equal(p.chiama('CHKOUT', { x: 6 }).a, 7, 'la tastiera non è un\'uscita');
-  assert.equal(p.chiama('CHKIN', { x: 6 }).c, false);
-  assert.deepEqual(p.leggiRiga('SI\n'), [...'SI'].map(codiceKernal));
-  p.chiama('CLOSE', { a: 5 });
-  assert.equal(p.chiama('CHKOUT', { x: 5 }).a, 3, 'chiuso');
-  assert.equal(p.chiama('CHKIN', { x: 6 }).c, false, 'gli altri restano');
-  p.chiama('CLALL');
-  assert.equal(p.chiama('CHKIN', { x: 6 }).a, 3);
-  for (let i = 1; i <= 10; i++) assert.equal(apri(i, 3).c, false);
-  assert.equal(apri(11, 3).a, 1, 'troppi file');
-  assert.equal(p.riga(0), 'ciaosi');
+  assert.equal(openFile(5, 3).c, false);
+  assert.equal(openFile(6, 0).c, false);
+  assert.deepEqual([openFile(5, 3).c, p.call('OPEN').a], [true, 2], 'already open');
+  assert.equal(p.call('CHKOUT', { a: 0x1234, x: 5 }).a, 0x1234);
+  p.print('HELLO');
+  assert.equal(p.call('CHKOUT', { x: 6 }).a, 7, 'the keyboard is not an output');
+  assert.equal(p.call('CHKIN', { x: 6 }).c, false);
+  assert.deepEqual(p.readLine('OK\n'), [...'OK'].map(kernalCode));
+  p.call('CLOSE', { a: 5 });
+  assert.equal(p.call('CHKOUT', { x: 5 }).a, 3, 'closed');
+  assert.equal(p.call('CHKIN', { x: 6 }).c, false, 'the others stay');
+  p.call('CLALL');
+  assert.equal(p.call('CHKIN', { x: 6 }).a, 3);
+  for (let i = 1; i <= 10; i++) assert.equal(openFile(i, 3).c, false);
+  assert.equal(openFile(11, 3).a, 1, 'too many files');
+  assert.equal(p.row(0), 'hellook');
 });
 
-test('SAVE e LOAD con le voci del Kernal, in un banco qualsiasi', () => {
-  const p = new Prova().soloKernal();
-  const { ram, registratore } = p.m;
-  const nome = [...'BLOCCO'].map(codiceKernal);
-  ram.set(nome, 0x050000);
-  const prepara = (y: number) => {
-    p.chiama('SETMSG', { a: 0 });
-    p.chiama('SETLFS', { a: 1, x: 1, y });
-    p.chiama('SETNAM', { a: nome.length, x: 0, y: 5 });
+test('SAVE and LOAD with the Kernal entries, in any bank', () => {
+  const p = new Rig().kernalOnly();
+  const { ram, recorder } = p.m;
+  const name = [...'BLOCKS'].map(kernalCode);
+  ram.set(name, 0x050000);
+  const prepare = (y: number) => {
+    p.call('SETMSG', { a: 0 });
+    p.call('SETLFS', { a: 1, x: 1, y });
+    p.call('SETNAM', { a: name.length, x: 0, y: 5 });
   };
-  const dati = Uint8Array.from({ length: 300 }, (_, i) => i * 37);
-  ram.set(dati, 0x07fe00);
-  registratore.inserisci([]);
-  registratore.premi('REC');
-  prepara(0);
-  assert.deepEqual([p.chiama('SAVE', { a: 0xfe00, x: 0xfe00, y: 7 }).a, p.m.cpu.c], [14, true], 'niente da registrare');
-  assert.equal(p.chiama('SAVE', { a: 0xfe00, x: 0xff2c, y: 7 }).c, false);
-  registratore.ferma();
-  registratore.riavvolgi();
-  registratore.premi('PLAY');
-  const { c, x, y } = p.chiama('LOAD', { a: 0, x: 0x4000, y: 9 });
+  const data = Uint8Array.from({ length: 300 }, (_, i) => i * 37);
+  ram.set(data, 0x07fe00);
+  recorder.insert([]);
+  recorder.press('REC');
+  prepare(0);
+  assert.deepEqual([p.call('SAVE', { a: 0xfe00, x: 0xfe00, y: 7 }).a, p.m.cpu.c], [14, true], 'nothing to record');
+  assert.equal(p.call('SAVE', { a: 0xfe00, x: 0xff2c, y: 7 }).c, false);
+  recorder.stop();
+  recorder.rewind();
+  recorder.press('PLAY');
+  const { c, x, y } = p.call('LOAD', { a: 0, x: 0x4000, y: 9 });
   assert.deepEqual([c, x, y], [false, 0x4000 + 300, 9]);
-  assert.deepEqual(ram.slice(0x094000, 0x094000 + 300), dati);
-  // Il confronto trova un byte diverso e non cambia la memoria.
-  for (const [cambia, stato] of [[0, 0], [1, 16]]) {
-    registratore.ferma();
-    registratore.riavvolgi();
-    registratore.premi('PLAY');
-    ram[0x094010] ^= cambia;
-    const prima = ram[0x094010];
-    p.chiama('LOAD', { a: 1, x: 0x4000, y: 9 });
-    assert.equal(p.chiama('READST').a & 0x10, stato);
-    assert.equal(ram[0x094010], prima);
+  assert.deepEqual(ram.slice(0x094000, 0x094000 + 300), data);
+  // The comparison finds a different byte and does not change the memory.
+  for (const [switching, state] of [[0, 0], [1, 16]]) {
+    recorder.stop();
+    recorder.rewind();
+    recorder.press('PLAY');
+    ram[0x094010] ^= switching;
+    const before = ram[0x094010];
+    p.call('LOAD', { a: 1, x: 0x4000, y: 9 });
+    assert.equal(p.call('READST').a & 0x10, state);
+    assert.equal(ram[0x094010], before);
   }
-  // Oltre la fine del banco non si carica.
-  registratore.ferma();
-  registratore.riavvolgi();
-  registratore.premi('PLAY');
-  assert.deepEqual([p.chiama('LOAD', { x: 0xff00, y: 9 }).c, p.m.cpu.a], [true, 16]);
+  // Nothing is loaded past the end of the bank.
+  recorder.stop();
+  recorder.rewind();
+  recorder.press('PLAY');
+  assert.deepEqual([p.call('LOAD', { x: 0xff00, y: 9 }).c, p.m.cpu.a], [true, 16]);
 });
 
-test('COLOR cambia un inchiostro o tutto lo sfondo', () => {
-  const p = new Prova().soloKernal();
-  p.chiama('COLOR', { a: 0x1234, x: 9 });
+test('COLOR changes one ink or the whole background', () => {
+  const p = new Rig().kernalOnly();
+  p.call('COLOR', { a: 0x1234, x: 9 });
   assert.equal(p.m.ppu.palette[9], 0x1234);
-  p.chiama('COLOR', { a: 0x7abc, x: 128 });
+  p.call('COLOR', { a: 0x7abc, x: 128 });
   assert.deepEqual([0, 8, 56, 64, 9].map((i) => p.m.ppu.palette[i] === 0x7abc), [true, true, true, false, false]);
 });
 
-test('i vettori in RAM sostituiscono una routine', () => {
-  const p = new Prova().soloKernal();
+test('the vectors in RAM replace a routine', () => {
+  const p = new Rig().kernalOnly();
   p.m.ram.set([0xe6, 0x40, 0x6b], 0x030000); // INC $40, RTL
   p.m.ram[0x1234 + 0x40] = 0;
-  p.m.ram.set([0x00, 0x00, 0x03], indirizzoVettore('CHROUT'));
-  p.chiama('CHROUT', { a: 65, m: true });
+  p.m.ram.set([0x00, 0x00, 0x03], vectorAddress('CHROUT'));
+  p.call('CHROUT', { a: 65, m: true });
   assert.equal(p.m.ram[0x1234 + 0x40], 1);
-  p.chiama('RESTOR');
-  p.stampa(PULISCI, 'k');
-  assert.equal(p.riga(0), 'K');
+  p.call('RESTOR');
+  p.print(CLEAR, 'k');
+  assert.equal(p.row(0), 'K');
 });
 
-test('un listato incollato arriva al BASIC come è scritto, in maiuscolo o in minuscolo', () => {
-  const p = new Prova().accendi().batti(daListato('new\n10 print "Ciao";$ff\n20 PRINT "a"\nlist\nrun\n'));
-  p.quadri(10);
-  const righe = Array.from({ length: 25 }, (_, r) => p.riga(r)).filter((r) => r && r !== '< >');
-  assert.deepEqual(righe.slice(-7), ['10 PRINT "Ciao";$FF', '20 PRINT "a"', 'READY.', 'RUN', 'Ciao 255', 'a', 'READY.']);
+test('a pasted listing reaches BASIC as it is written, in uppercase or lowercase', () => {
+  const p = new Rig().powerOn().typeText(fromListing('new\n10 print "Hello";$ff\n20 PRINT "a"\nlist\nrun\n'));
+  p.frames(10);
+  const rows = Array.from({ length: 25 }, (_, r) => p.row(r)).filter((r) => r && r !== '< >');
+  assert.deepEqual(rows.slice(-7), ['10 PRINT "Hello";$FF', '20 PRINT "a"', 'READY.', 'RUN', 'Hello 255', 'a', 'READY.']);
 });
 
-test('RUN/STOP con RESTORE riparte, RESTORE da solo no', () => {
-  const p = new Prova().accendi().batti('10 ?"ok"\nabc');
+test('RUN/STOP with RESTORE restarts, RESTORE alone does not', () => {
+  const p = new Rig().powerOn().typeText('10 ?"ok"\nabc');
   p.m.restore();
-  p.quadri(3);
-  assert.equal(p.riga(7).slice(0, 3), 'ABC');
-  p.m.tastiera.premi('s', [posizione('STOP')]);
-  p.quadri(1);
+  p.frames(3);
+  assert.equal(p.row(7).slice(0, 3), 'ABC');
+  p.m.keyboard.press('s', [position('STOP')]);
+  p.frames(1);
   p.m.restore();
-  p.quadri(3);
-  p.m.tastiera.lascia('s');
-  p.quadri(5);
-  assert.equal(p.riga(1), 'READY.');
-  assert.equal(p.batti('run\n').riga(3), 'OK', 'il programma è ancora in memoria');
+  p.frames(3);
+  p.m.keyboard.release('s');
+  p.frames(5);
+  assert.equal(p.row(1), 'READY.');
+  assert.equal(p.typeText('run\n').row(3), 'OK', 'the program is still in memory');
 });
 
-test('BRK torna al READY.', () => {
-  const p = new Prova().accendi().batti('abc');
+test('BRK returns to READY.', () => {
+  const p = new Rig().powerOn().typeText('abc');
   p.m.ram[0x040000] = 0;
   Object.assign(p.m.cpu, { pbr: 4, pc: 0, waiting: false });
-  p.quadri(8);
-  assert.equal(p.riga(1), 'READY.');
+  p.frames(8);
+  assert.equal(p.row(1), 'READY.');
 });
 
-test('una cartuccia parte a schermo spento e, se torna, si avvia il BASIC', () => {
-  const cartuccia = new Uint8Array(0x10000);
-  cartuccia.set([0x43, 0x41, 0x52, 0x54]);
+test('a cartridge starts with the screen off and, if it returns, BASIC starts', () => {
+  const cartridge = new Uint8Array(0x10000);
+  cartridge.set([0x43, 0x41, 0x52, 0x54]);
   // PHP, SEP #$20, LDA $D000, STA $020010, PLA, STA $020011, REP #$20, RTL
-  cartuccia.set([0x08, 0xe2, 0x20, 0xad, 0x00, 0xd0, 0x8f, 0x10, 0x00, 0x02, 0x68, 0x8f, 0x11, 0x00, 0x02, 0xc2, 0x20, 0x6b], 4);
-  const p = new Prova({ cartuccia }).accendi();
-  assert.equal(p.m.ram[0x020010], 0, 'schermo spento');
-  assert.equal(p.m.ram[0x020011] & 0x34, 0x04, 'interrupt disabilitati, registri a 16 bit');
-  assert.equal(p.riga(5), 'READY.');
-  cartuccia[3] = 0;
-  assert.equal(new Prova({ cartuccia }).accendi().m.ram[0x020010] === 0, false, 'senza firma non parte');
+  cartridge.set([0x08, 0xe2, 0x20, 0xad, 0x00, 0xd0, 0x8f, 0x10, 0x00, 0x02, 0x68, 0x8f, 0x11, 0x00, 0x02, 0xc2, 0x20, 0x6b], 4);
+  const p = new Rig({ cartridge }).powerOn();
+  assert.equal(p.m.ram[0x020010], 0, 'screen off');
+  assert.equal(p.m.ram[0x020011] & 0x34, 0x04, 'interrupts disabled, 16-bit registers');
+  assert.equal(p.row(5), 'READY.');
+  cartridge[3] = 0;
+  assert.equal(new Rig({ cartridge }).powerOn().m.ram[0x020010] === 0, false, 'without the signature it does not start');
 });
 
-test('dimostrazione: colori entro l\'HBlank, 128 sprite, tempo sufficiente, uscita con RUN/STOP', () => {
+test('demo: colors within HBlank, 128 sprites, enough time, exit with RUN/STOP', () => {
   for (const standard of ['NTSC', 'PAL'] as const) {
-    const p = new Prova({ standard }).accendi().batti('sys$804400\n').quadri(10);
+    const p = new Rig({ standard }).powerOn().typeText('sys$804400\n').frames(10);
     const { m } = p;
-    // La CPU deve scrivere il colore prima che la linea diventi visibile: i
-    // primi 54 cicli sono di HBlank.
-    let ultimo = 0;
-    const scrivi = m.ppu.scrivi.bind(m.ppu);
-    m.ppu.scrivi = (r, v) => {
-      if (r === 0x0b && m.ppu.linea < 200) ultimo = Math.max(ultimo, m.ciclo);
-      scrivi(r, v);
+    // The CPU must write the color before the line becomes visible: the
+    // first 54 cycles are HBlank.
+    let last = 0;
+    const write = m.ppu.write.bind(m.ppu);
+    m.ppu.write = (r, v) => {
+      if (r === 0x0b && m.ppu.line < 200) last = Math.max(last, m.lineCycle);
+      write(r, v);
     };
-    let lavoro = 0;
-    for (let i = 0; i < 60; i++) lavoro = Math.max(lavoro, m.eseguiQuadro());
-    assert.ok(ultimo > 0 && ultimo <= 54, `colore scritto al ciclo ${ultimo}`);
-    assert.ok(lavoro < 0.9, `CPU occupata al ${Math.round(lavoro * 100)}%`);
-    assert.equal(Math.max(...m.ppu.saltatiLinea), 0);
-    assert.ok(Math.max(...m.ppu.spriteLinea) > 10);
-    m.tastiera.premi('s', [posizione('STOP')]);
-    p.quadri(4);
-    m.tastiera.lascia('s');
-    p.quadri(10);
-    assert.equal(p.riga(1), 'READY.');
-    assert.equal(p.batti('?1\n').riga(3), ' 1');
+    let cpuLoad = 0;
+    for (let i = 0; i < 60; i++) cpuLoad = Math.max(cpuLoad, m.runFrame());
+    assert.ok(last > 0 && last <= 54, `color written at cycle ${last}`);
+    assert.ok(cpuLoad < 0.9, `CPU busy at ${Math.round(cpuLoad * 100)}%`);
+    assert.equal(Math.max(...m.ppu.skippedOnLine), 0);
+    assert.ok(Math.max(...m.ppu.spritesOnLine) > 10);
+    m.keyboard.press('s', [position('STOP')]);
+    p.frames(4);
+    m.keyboard.release('s');
+    p.frames(10);
+    assert.equal(p.row(1), 'READY.');
+    assert.equal(p.typeText('?1\n').row(3), ' 1');
   }
 });
 
-test('mille azioni a caso non fanno uscire il Kernal dai suoi confini', () => {
-  const p = new Prova().soloKernal();
-  let seme = 24;
-  const caso = (n: number) => { seme = (Math.imul(seme, 1103515245) + 12345) >>> 0; return (seme >>> 16) % n; };
+test('a thousand random actions do not push the Kernal out of its bounds', () => {
+  const p = new Rig().kernalOnly();
+  let seed = 24;
+  const testCase = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 16) % n; };
   const { ram } = p.m;
-  const mappaFine = MAPPA + 4000;
-  const prima = ram.slice(mappaFine);
-  const paginaZero = ram.slice(0, 0x0200);
-  const controlli = [13, SU, GIU, SINISTRA, DESTRA, CASA, DEL, INST, INST, 18, 146, 34, 28, 255];
+  const mapEnd = MAP + 4000;
+  const before = ram.slice(mapEnd);
+  const zeroPage = ram.slice(0, 0x0200);
+  const controls = [13, UP, DOWN, LEFT, RIGHT, HOME, DEL, INST, INST, 18, 146, 34, 28, 255];
   for (let i = 0; i < 1000; i++) {
-    if (caso(50) === 0) p.chiama('PLOT', { x: caso(26), y: caso(81) });
-    else if (caso(40) === 0) p.leggiRiga(`${'ab'.repeat(caso(60))}\n`);
-    else if (caso(3) === 0) p.stampa(controlli[caso(controlli.length)]);
-    else p.stampa(...'x'.repeat(caso(30)));
-    const [riga, colonna] = p.cursore;
-    assert.ok(riga < 25 && colonna < 80, `cursore in ${riga}, ${colonna}`);
+    if (testCase(50) === 0) p.call('PLOT', { x: testCase(26), y: testCase(81) });
+    else if (testCase(40) === 0) p.readLine(`${'ab'.repeat(testCase(60))}\n`);
+    else if (testCase(3) === 0) p.print(controls[testCase(controls.length)]);
+    else p.print(...'x'.repeat(testCase(30)));
+    const [row, column] = p.cursor;
+    assert.ok(row < 25 && column < 80, `cursor at ${row}, ${column}`);
   }
-  assert.deepEqual(ram.slice(mappaFine), prima);
-  assert.deepEqual(ram.slice(0, 0x0200), paginaZero);
+  assert.deepEqual(ram.slice(mapEnd), before);
+  assert.deepEqual(ram.slice(0, 0x0200), zeroPage);
 });

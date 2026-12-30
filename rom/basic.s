@@ -1,110 +1,110 @@
-; BASIC 2.5 del C24: l'interprete.
+; C24 BASIC 2.5: the interpreter.
 ;
-; Deriva da m6502.asm, il BASIC 1.1 per 6502 di Microsoft, con licenza MIT (vedi
-; LICENZA-Microsoft-BASIC.txt in questa cartella).
+; It derives from m6502.asm, Microsoft's BASIC 1.1 for the 6502, under the MIT license
+; (see LICENSE-Microsoft-BASIC.txt in this folder).
 ;   https://github.com/microsoft/BASIC-M6502, commit 7460af2c03ae19c0e60ff327489229d2005b9357
-; Le etichette in maiuscolo sono quelle dell'originale, nella versione Commodore:
-; il comportamento è quello del V2. Cambiano:
-;   - la memoria: programma nel banco $02, variabili e stringhe nel banco $03;
-;   - FOR, GOSUB e DO, che usano una pila a parte e non lo stack della CPU;
-;   - le stringhe scritte nel programma, sempre copiate nel banco delle variabili;
-;   - ingresso e uscita, che passano dal Kernal del C24;
-;   - la modifica del programma e le ricerche, riscritte a 16 bit.
-; Le parole nuove sono in nuove.s, i numeri reali in reali.s.
+; The uppercase labels are those of the original, in the Commodore version: the behavior
+; is that of V2. What changes:
+;   - memory: program in bank $02, variables and strings in bank $03;
+;   - FOR, GOSUB and DO, which use a separate stack and not that of the CPU;
+;   - strings written in the program, always copied to the variable bank;
+;   - input and output, which go through the C24 Kernal;
+;   - program editing and searches, rewritten with 16 bits.
+; The new keywords are in additions.s, the floating point numbers in floats.s.
 ;
-; Il BASIC gira nel banco $80 in modo nativo, con registri a 8 bit, pagina
-; diretta 0 e banco dati $03.
+; BASIC runs in bank $80 in native mode, with 8-bit registers, direct page 0 and data
+; bank $03.
 
         .p816
         .smart  off
-        .include "dati/kernal.inc"
-        .include "dati/basic.inc"
-        .import __TABELLE_LOAD__, __TABELLE_RUN__, __TABELLE_SIZE__
-        .export error_base, main_base, crunch_base, lista_base, gone_base, eval_base, usr_base
+        .include "data/kernal.inc"
+        .include "data/basic.inc"
+        .import __TABLES_LOAD__, __TABLES_RUN__, __TABLES_SIZE__
+        .export error_base, main_base, crunch_base, list_base, gone_base, eval_base, usr_base
 
-.macro voce_basic nome, routine
-        .assert * = nome, lderror, "voce fuori posto nella jump table del BASIC"
+.macro basic_entry name, routine
+        .assert * = name, lderror, "entry out of place in the BASIC jump table"
         jml     routine
 .endmacro
         .segment "BASIC"
-; Jump table: 16 voci da 4 byte. Le prime due servono al Kernal, le altre alle
-; cartucce (vedi nuove.s). Si chiamano con JSL.
-        voce_basic B_COLD, freddo
-        voce_basic B_WARM, caldo
-        voce_basic B_EXTEND, EXTEND
-        voce_basic B_CHRGET, x_chrget
-        voce_basic B_CHRGOT, x_chrgot
-        voce_basic B_FRMEVL, x_frmevl
-        voce_basic B_FRMNUM, x_frmnum
-        voce_basic B_GETBYT, x_getbyt
-        voce_basic B_GETADR, x_getadr
-        voce_basic B_SYNCHR, x_synchr
-        voce_basic B_PTRGET, x_ptrget
-        voce_basic B_GETSTR, x_getstr
-        voce_basic B_PUTNUM, x_putnum
-        voce_basic B_PUTSTR, x_putstr
-        voce_basic B_ERROR, x_error
-        .res    (16 - N_VOCI_BASIC) * 4, $FF
+; Jump table: 16 entries of 4 bytes. The first two are for the Kernal, the others for
+; cartridges (see additions.s). They are called with JSL.
+        basic_entry B_COLD, cold
+        basic_entry B_WARM, warm
+        basic_entry B_EXTEND, EXTEND
+        basic_entry B_CHRGET, x_chrget
+        basic_entry B_CHRGOT, x_chrgot
+        basic_entry B_FRMEVL, x_frmevl
+        basic_entry B_FRMNUM, x_frmnum
+        basic_entry B_GETBYT, x_getbyt
+        basic_entry B_GETADR, x_getadr
+        basic_entry B_SYNCHR, x_synchr
+        basic_entry B_PTRGET, x_ptrget
+        basic_entry B_GETSTR, x_getstr
+        basic_entry B_PUTNUM, x_putnum
+        basic_entry B_PUTSTR, x_putstr
+        basic_entry B_ERROR, x_error
+        .res    (16 - N_BASIC_ENTRIES) * 4, $FF
 
-        .include "basic-dati.s"
+        .include "basic-data.s"
 
-; --- Avvio --------------------------------------------------------------------
-; Il Kernal arriva qui in modo nativo, a 16 bit.
-freddo:
+; --- Startup ------------------------------------------------------------------
+; The Kernal arrives here in native mode, with 16 bits.
+cold:
         rep     #$38
         .a16
         .i16
-        ldx     #PILA
+        ldx     #STACK
         txs
         lda     #0
         tcd
-        lda     #.loword(__TABELLE_SIZE__ - 1)
-        ldx     #.loword(__TABELLE_LOAD__)
-        ldy     #.loword(__TABELLE_RUN__)
-        mvn     #^__TABELLE_LOAD__, #BVAR  ; il banco dati diventa quello delle variabili
-        stretto
-        ldx     #<FINE_ZERO - 1
+        lda     #.loword(__TABLES_SIZE__ - 1)
+        ldx     #.loword(__TABLES_LOAD__)
+        ldy     #.loword(__TABLES_RUN__)
+        mvn     #^__TABLES_LOAD__, #BVAR   ; the data bank becomes that of the variables
+        narrow
+        ldx     #<ZERO_END - 1
 :       stz     0,x
         dex
         bpl     :-
-        jsr     banchi
+        jsr     banks
         lda     #>TEMPST
         sta     LASTPT+1
-        ldx     #4                      ; primo numero di RND, come nel V2
-:       lda     f:seme,x
+        ldx     #4                      ; first number of RND, as in V2
+:       lda     f:seed,x
         sta     a:RNDX,x
         dex
         bpl     :-
         jsr     SCRTCH
-        scrivi  TITOLO
+        write  TITLE
         lda     #>(TXTMAX - TXTTAB)
         ldx     #<(TXTMAX - TXTTAB)
         jsr     LINPRT
-        scrivi  LIBERI
+        write  FREE1
         lda     #>(MEMSIZ - VARTAB)
         ldx     #<(MEMSIZ - VARTAB)
         jsr     LINPRT
-        scrivi  LIBER2
+        write  FREE2
         jmp     READY
 
-seme:   .byte   128, 79, 199, 82, 88
+seed:   .byte   128, 79, 199, 82, 88
 
-; Dopo STOP + RESTORE o BRK: programma e variabili restano.
-caldo:
+; After STOP + RESTORE or BRK: program and variables stay.
+warm:
         rep     #$38
         .a16
         .i16
-        ldx     #PILA
+        ldx     #STACK
         txs
         lda     #0
         tcd
-        stretto
-        jsr     banchi
+        narrow
+        jsr     banks
         jsr     STKINI
         jmp     READY
 
-; Rimette banco dati e banchi dei puntatori a 24 bit.
-banchi:
+; Restores the data bank and the banks of the 24-bit pointers.
+banks:
         lda     #BVAR
         pha
         plb
@@ -116,9 +116,9 @@ banchi:
         stwd    BUFDST
         rts
 
-; --- Lettura del testo ----------------------------------------------------------
-; CHRGET avanza e legge, CHRGOT rilegge. Saltano gli spazi. C = 0 se è una cifra,
-; Z = 1 se è ":" o la fine della riga.
+; --- Reading the text -----------------------------------------------------------
+; CHRGET advances and reads, CHRGOT reads again. They skip spaces. C = 0 if it is a digit,
+; Z = 1 if it is ":" or the end of the line.
 CHRGET: inc     TXTPTR
         bne     CHRGOT
         inc     TXTPTR+1
@@ -133,23 +133,23 @@ QNUM:   cmp     #':'
         sbc     #256-'0'
 :       rts
 
-; --- Pila di FOR, GOSUB e DO ------------------------------------------------------
-; Le voci cominciano con il loro token:
-;   FOR    variabile (2), passo (5), segno (1), limite (5), riga (2), testo (2)
-;   GOSUB  riga (2), testo (2)
-;   DO     riga (2), testo (2)
-; In fondo c'è uno zero.
+; --- Stack of FOR, GOSUB and DO ---------------------------------------------------
+; The entries start with their token:
+;   FOR    variable (2), step (5), sign (1), limit (5), line (2), text (2)
+;   GOSUB  line (2), text (2)
+;   DO     line (2), text (2)
+; At the bottom there is a zero.
 
-; Cerca il FOR della variabile FORPNT, o il primo se il suo byte alto è zero, e
-; lascia l'indirizzo in T2. Z = 1 se c'è. I DO incontrati si saltano.
-FNDFOR: largo
-        ldx     RPILA
-@voce:  lda     a:0,x
+; Looks for the FOR of variable FORPNT, or the first one if its high byte is zero, and leaves
+; the address in T2. Z = 1 if it is there. DOs found on the way are skipped.
+FNDFOR: wide
+        ldx     RSTACK
+@entry: lda     a:0,x
         and     #$00FF
         cmp     #DOTK
         beq     @do
         cmp     #FORTK
-        bne     @fine
+        bne     @end
         lda     FORPNT
         and     #$FF00
         bne     :+
@@ -157,44 +157,44 @@ FNDFOR: largo
         sta     FORPNT
 :       lda     a:1,x
         cmp     FORPNT
-        beq     @fine
+        beq     @end
         txa
         clc
         adc     #FORSIZ
         tax
-        bra     @voce
+        bra     @entry
 @do:    txa
         clc
         adc     #GOSSIZ
         tax
-        bra     @voce
-@fine:  stx     T2                      ; Z viene dal confronto
-        stretto
+        bra     @entry
+@end:   stx     T2                       ; Z comes from the comparison
+        narrow
         rts
 
-; Fa posto a una voce di A byte. In uscita X (16 bit) = RPILA; registri a 16 bit.
-POSTO:  .a8
+; Makes room for an entry of A bytes. On exit X (16 bits) = RSTACK; 16-bit registers.
+MAKEROOM:  .a8
         .i8
-        largo
+        wide
         and     #$00FF
         sta     T1
-        lda     RPILA
+        lda     RSTACK
         sec
         sbc     T1
-        cmp     #RFONDO
-        bcc     @pieno
-        sta     RPILA
+        cmp     #RBOTTOM
+        bcc     @overflow
+        sta     RSTACK
         tax
         rts
-@pieno: stretto
-        errore  ERROM
+@overflow: narrow
+        throw  ERROM
 
-; Mette sulla pila GOSUB o DO (token in A), con la posizione attuale.
-SALVAQ: .a8
+; Pushes GOSUB or DO (token in A), with the current position.
+SAVEQ:  .a8
         .i8
         pha
         lda     #GOSSIZ
-        jsr     POSTO
+        jsr     MAKEROOM
         .a16
         .i16
         lda     CURLIN
@@ -205,30 +205,30 @@ SALVAQ: .a8
         .a8
         pla
         sta     a:0,x
-        stretto
+        narrow
         rts
 
-; Torna alla posizione salvata nella voce T2.
-TORNAQ: largo
+; Returns to the position saved in entry T2.
+RETURNQ: wide
         ldx     T2
         lda     a:1,x
         sta     CURLIN
         lda     a:3,x
         sta     TXTPTR
-        stretto
+        narrow
         rts
 
-; Controlla che lo stack della CPU basti per un altro livello di espressione.
+; Checks that the CPU stack is enough for another level of expression.
 GETSTK: rep     #$20
         .a16
         tsc
-        cmp     #PILAMIN
+        cmp     #STACKMIN
         sep     #$20
         .a8
         bcc     OMERR
         rts
 
-; Controlla che [Y,A] stia sotto le stringhe, facendo pulizia se serve.
+; Checks that [Y,A] is below the strings, collecting garbage if needed.
 REASON: cpy     FRETOP+1
         bcc     REARTS
         bne     TRYMOR
@@ -246,30 +246,30 @@ TRYMOR: pha
         bcs     OMERR
 REARTS: rts
 
-; --- Errori e modo diretto --------------------------------------------------------
+; --- Errors and direct mode -------------------------------------------------------
 OMERR:  ldx     #ERROM
 ERROR:  jml     [V_ERROR]
 error_base:
-        stretto
+        narrow
         phx
-        jsr     banchi
-        jsr     IORELE                  ; il messaggio va sullo schermo
+        jsr     banks
+        jsr     IORELE                  ; the message goes to the screen
         jsr     CRDO
         lda     #'?'
         jsr     OUTDO
         plx
         jsr     MESSAG
         jsr     STKINI
-        scrivi  ERR
+        write  ERR
 ERRFIN: ldy     CURLIN+1
         iny
         beq     READY
         jsr     INPRT
-READY:  largo
-        ldx     #PILA
+READY:  wide
+        ldx     #STACK
         txs
-        stretto
-        scrivi  REDDY
+        narrow
+        write  REDDY
 MAIN:   jml     [V_MAIN]
 main_base:
         jsr     INLIN
@@ -285,41 +285,41 @@ main_base:
 MAIN1:  jsr     LINGET
         jsr     CRUNCH
         sty     COUNT
-        jsr     RIGA
+        jsr     EDITLINE
         jmp     MAIN
 
-; Scrive il messaggio numero X.
+; Writes message number X.
 MESSAG: txa
-        largo
+        wide
         and     #$00FF
         tay
         ldx     #0
         sep     #$20
         .a8
-@prima: dey
-        beq     @questo
+@before: dey
+        beq     @emit
 :       lda     f:ERRTAB,x
         inx
         asl
         bcc     :-
-        bra     @prima
-@questo:
+        bra     @before
+@emit:
         lda     f:ERRTAB,x
         pha
         and     #$7F
         jsr     OUTDO
         inx
         pla
-        bpl     @questo
-        stretto
+        bpl     @emit
+        narrow
         rts
 
-; Inserisce, sostituisce o toglie la riga LINNUM. Il testo è in BUF, COUNT è la
-; lunghezza della riga con collegamento e numero.
-RIGA:   jsr     FNDLIN
-        bcc     @inserisci
-        largo                           ; toglie quella che c'è
-        lda     [LOWTR]                 ; inizio della successiva
+; Inserts, replaces or removes line LINNUM. The text is in BUF, COUNT is the length of the
+; line with link and number.
+EDITLINE:   jsr     FNDLIN
+        bcc     @insert
+        wide                            ; removes the existing one
+        lda     [LOWTR]                 ; start of the next one
         tax
         sta     T1
         lda     TXTEND
@@ -331,21 +331,21 @@ RIGA:   jsr     FNDLIN
         mvn     #BPRG, #BPRG
         plb
         sty     TXTEND
-        stretto
-@inserisci:
+        narrow
+@insert:
         lda     f:BUFL
-        beq     @fine
-        largo
+        beq     @end
+        wide
         lda     COUNT
         and     #$00FF
         sta     T1
         clc
         adc     TXTEND
-        bcs     @piena
+        bcs     @full
         cmp     #TXTMAX
-        bcs     @piena
+        bcs     @full
         sta     T2
-        lda     TXTEND                  ; apre il posto
+        lda     TXTEND                  ; makes room
         tax
         dex
         sec
@@ -360,7 +360,7 @@ RIGA:   jsr     FNDLIN
         sta     TXTEND
         lda     LOWTR
         tax
-        lda     #$0101                  ; collegamento provvisorio, non zero
+        lda     #$0101                  ; temporary link, not zero
         sta     f:BASE,x
         lda     LINNUM
         sta     f:BASE+2,x
@@ -375,19 +375,19 @@ RIGA:   jsr     FNDLIN
         phb
         mvn     #BPRG, #BPRG
         plb
-        stretto
-@fine:  jsr     LNKPRG
+        narrow
+@end:   jsr     LNKPRG
         jmp     RUNC
-@piena: stretto
+@full:  narrow
         jmp     OMERR
 
-; Rifà i collegamenti tra le righe, da cui si ricava anche la fine.
-LNKPRG: largo
+; Rebuilds the links between lines, from which the end of the program is also found.
+LNKPRG: wide
         ldx     #TXTTAB
-@riga:  stx     LOWTR
+@row:   stx     LOWTR
         lda     f:BASE,x
         and     #$FF00
-        beq     @fine
+        beq     @end
         inx
         inx
         inx
@@ -403,38 +403,38 @@ LNKPRG: largo
         .a16
         txa
         sta     [LOWTR]
-        bra     @riga
-@fine:  inx
+        bra     @row
+@end:   inx
         inx
         stx     TXTEND
-        stretto
+        narrow
         rts
 
-; Legge una riga in BUF. Rende [Y,X] = BUF - 1, da dare a TXTPTR.
+; Reads a line into BUF. Returns [Y,X] = BUF - 1, to be given to TXTPTR.
 INLIN:  ldx     #0
-@uno:   jsl     K_CHRIN
+@loop:  jsl     K_CHRIN
         jcs     ERRFILE
         cmp     #13
-        beq     @fine
+        beq     @end
         cpx     #BUFLEN
-        bcs     @lunga
+        bcs     @long
         sta     f:BUFL,x
         inx
-        bra     @uno
-@lunga: lda     CHANNL
-        beq     @uno
-        errore  ERRLS
-@fine:  lda     #0
+        bra     @loop
+@long:  lda     CHANNL
+        beq     @loop
+        throw  ERRLS
+@end:   lda     #0
         sta     f:BUFL,x
         ldxyi   BUF-1
         lda     CHANNL
         bne     CRRTS
 CRDO:   lda     #13
-        bit     CHANNL                  ; da 128 in su anche un avanzamento di riga
+        bit     CHANNL                  ; from 128 up also a line feed
         bpl     OUTDO
         jsr     OUTDO
         lda     #10
-; Conserva tutti i registri. Nei file un errore ferma il programma.
+; Preserves all registers. In files an error stops the program.
 OUTDO:  jsl     K_CHROUT
         php
         pha
@@ -442,42 +442,42 @@ OUTDO:  jsl     K_CHROUT
         beq     :+
         lda     2,s
         lsr
-        jcs     FERMATO
+        jcs     STOPPED
 :       pla
         plp
 CRRTS:  rts
 
-; Cerca la riga LINNUM. C = 1 se c'è e LOWTR ne è l'indirizzo; altrimenti LOWTR è
-; quello della prima riga con numero più grande.
-FNDLIN: largo
+; Looks for line LINNUM. C = 1 if it is there and LOWTR is its address; otherwise LOWTR is
+; that of the first line with a larger number.
+FNDLIN: wide
         ldx     #TXTTAB
 FNDLNC: .a16
         .i16
-@riga:  stx     LOWTR
+@row:   stx     LOWTR
         lda     [LOWTR]
         beq     @no
         tax
         ldy     #2
         lda     [LOWTR],y
         cmp     LINNUM
-        bcc     @riga
-        beq     @si
-@no:    stretto
+        bcc     @row
+        beq     @yes
+@no:    narrow
         clc
         rts
-@si:    stretto
+@yes:   narrow
         sec
         rts
 
 ; NEW
 SCRATH: bne     STKRTS
-SCRTCH: largo
+SCRTCH: wide
         lda     #0
         sta     f:BASE+TXTTAB-1
         sta     f:BASE+TXTTAB+1
         lda     #TXTTAB + 2
         sta     TXTEND
-        stretto
+        narrow
 RUNC:   ldwdi   TXTTAB-1
         stwd    TXTPTR
         lda     #0
@@ -485,33 +485,33 @@ RUNC:   ldwdi   TXTTAB-1
 CLEAR:  bne     STKRTS
 CLEARC: jsl     K_CLALL
         stz     CHANNL
-        largo
+        wide
         lda     #MEMSIZ
         sta     FRETOP
         lda     #VARTAB
         sta     ARYTAB
         sta     STREND
-        stretto
-        jsr     SCORDA
+        narrow
+        jsr     FORGET
         jsr     RESTOR
-; Azzera pile e descrittori temporanei. CONT non è più possibile.
+; Clears stacks and temporary descriptors. CONT is no longer possible.
 STKINI: ldx     #<TEMPST
         stx     TEMPPT
-        largo
-        lda     #RCIMA
-        sta     RPILA
+        wide
+        lda     #RTOP
+        sta     RSTACK
         tax
-        stz     a:0,x                   ; lo zero in fondo
+        stz     a:0,x                   ; the zero at the bottom
         pla
-        ldx     #PILA
+        ldx     #STACK
         txs
         pha
-        stretto
+        narrow
         stz     OLDTXT+1
         stz     SUBFLG
 STKRTS: rts
 
-SCORDA: largo                           ; dimentica le destinazioni dei salti
+FORGET: wide                            ; forgets the jump targets
         ldx     #252
 :       stz     a:CACHE,x
         dex
@@ -519,7 +519,7 @@ SCORDA: largo                           ; dimentica le destinazioni dei salti
         dex
         dex
         bpl     :-
-        stretto
+        narrow
         rts
 
 ; --- LIST ---------------------------------------------------------------------------
@@ -591,60 +591,60 @@ QPLOP:  bpl     PLOOP
         ldy     LSTPNT
         bra     PLOOP1
 
-; Scrive la parola del token A, che sta in [LOWTR],LSTPNT.
+; Writes the keyword of token A, which is at [LOWTR],LSTPNT.
 TOKEN:  jml     [V_LIST]
-lista_base:
+list_base:
         cmp     #GOTK+1
-        bcs     @nuova
+        bcs     @new
         and     #$7F
         ldx     #0                      ; RESLST
-        jmp     PAROLA
-@nuova: jmp     TOKENN
+        jmp     WORD
+@new:   jmp     TOKENN
 
-; Scrive la parola numero A della lista X: 0 = RESLST, 1 = NUOVE.
-PAROLA: sta     T1
+; Writes keyword number A of list X: 0 = RESLST, 1 = NEWWORDS.
+WORD:   sta     T1
         stz     T1+1
         rep     #$10
         .i16
         cpx     #0
         beq     :+
-        ldx     #NUOVE - RESLST
+        ldx     #NEWWORDS - RESLST
 :       ldy     T1
-        beq     @questa
+        beq     @emit
 :       lda     f:RESLST,x
         inx
         asl
         bcc     :-
         dey
         bne     :-
-@questa:
+@emit:
         lda     f:RESLST,x
         pha
         and     #$7F
         jsr     OUTDO
         inx
         pla
-        bpl     @questa
+        bpl     @emit
         sep     #$10
         .i8
         rts
 
 ; --- FOR ----------------------------------------------------------------------------
-FOR:    lda     #128                    ; niente variabili con indice o intere
+FOR:    lda     #128                    ; no subscripted or integer variables
         sta     SUBFLG
         jsr     LET
         jsr     FNDFOR
         bne     :+
-        largo                           ; stesso ciclo: si toglie, con quelli interni
+        wide                            ; same loop: it is removed, with the inner ones
         lda     T2
         clc
         adc     #FORSIZ
-        sta     RPILA
-        stretto
-:       jsr     DATAN                   ; fine dell'istruzione
+        sta     RSTACK
+        narrow
+:       jsr     DATAN                   ; end of the statement
         phy
         lda     #FORSIZ
-        jsr     POSTO
+        jsr     MAKEROOM
         .a16
         .i16
         lda     FORPNT
@@ -653,7 +653,7 @@ FOR:    lda     #128                    ; niente variabili con indice o intere
         sta     a:14,x
         sep     #$20
         .a8
-        lda     #0                      ; incompleta finché non c'è il limite
+        lda     #0                      ; incomplete until the limit is there
         sta     a:0,x
         pla
         rep     #$20
@@ -662,12 +662,12 @@ FOR:    lda     #128                    ; niente variabili con indice o intere
         clc
         adc     TXTPTR
         sta     a:16,x
-        stretto
+        narrow
         synchk  TOTK
         jsr     CHKNUM
         jsr     FRMNUM
         lda     #9
-        jsr     VOCEFP                  ; limite
+        jsr     ENTRYFP                 ; limit
         ldwdi   FONE
         jsr     MOVFM
         jsr     CHRGOT
@@ -677,27 +677,27 @@ FOR:    lda     #128                    ; niente variabili con indice o intere
         jsr     FRMNUM
 ONEON:  jsr     SIGN
         ldy     #8
-        sta     (RPILA),y
-        lda     #3                      ; passo
-        jsr     VOCEFP
+        sta     (RSTACK),y
+        lda     #3                      ; step
+        jsr     ENTRYFP
         lda     #FORTK
         ldy     #0
-        sta     (RPILA),y
+        sta     (RSTACK),y
         rts
 
-; Scrive FAC nella voce in cima alla pila, a distanza A.
-VOCEFP: jsr     VOCEA
+; Writes FAC into the top entry of the stack, at distance A.
+ENTRYFP: jsr     ENTRYA
         tax
         jmp     MOVMF
-; [Y,A] = indirizzo a distanza A nella voce in cima alla pila.
-VOCEA:  ldy     RPILA+1
+; [Y,A] = address at distance A in the top entry of the stack.
+ENTRYA: ldy     RSTACK+1
         clc
-        adc     RPILA
+        adc     RSTACK
         bcc     :+
         iny
 :       rts
 
-; --- Ciclo principale -----------------------------------------------------------------
+; --- Main loop ------------------------------------------------------------------------
 NEWSTT: jsr     ISCNTC
         ldwd    TXTPTR
         cpy     #BUFPAG
@@ -730,7 +730,7 @@ MORSTS: cmp     #':'
         beq     GONE
 SNERR1: jmp     SNERR
 
-; Esegue l'istruzione che comincia con A.
+; Executes the statement that starts with A.
 GONE3:  beq     ISCRTS
 GONE2:  sbc     #ENDTK
         bcc     GLET
@@ -745,13 +745,13 @@ GONE2:  sbc     #ENDTK
         jmp     CHRGET
 GLET:   jmp     LET
 ISTRN:  cmp     #GOTK-ENDTK
-        bne     @nuova
+        bne     @new
         jsr     CHRGET                  ; "GO TO"
         synchk  TOTK
         jmp     GOTO
-@nuova: clc
+@new:   clc
         adc     #ENDTK
-        ldx     #N_ISTR-1
+        ldx     #N_STMT-1
 :       cmp     f:ISTRTK,x
         beq     :+
         dex
@@ -771,10 +771,10 @@ RESTOR: ldwdi   TXTTAB-1
 RESFIN: stwd    DATPTR
 ISCRTS: rts
 
-; RUN/STOP ferma il programma come farebbe STOP.
+; RUN/STOP stops the program as STOP would.
 ISCNTC: lda     f:K_STKEY
         bpl     ISCRTS
-        jsl     K_STOP                  ; conferma, e svuota il buffer di tastiera
+        jsl     K_STOP                  ; confirms, and empties the keyboard buffer
         bne     ISCRTS
         lda     #0
         sec
@@ -790,13 +790,13 @@ STOPC:  bne     ISCRTS
         ldwd    CURLIN
         stwd    OLDLIN
 ENDCON: bcc     GORDY
-        scrivi  BRKTXT
+        write  BRKTXT
         jmp     ERRFIN
 GORDY:  jmp     READY
 CONT:   bne     ISCRTS
         ldy     OLDTXT+1
         bne     :+
-        errore  ERRCN
+        throw  ERRCN
 :       lda     OLDTXT
         stwd    TXTPTR
         ldwd    OLDLIN
@@ -806,17 +806,17 @@ CONT:   bne     ISCRTS
 RUN:    jeq     RUNC
         jsr     CLEARC
         jsr     GOTO
-        jmp     NEWSTT                  ; CLEARC ha svuotato lo stack
+        jmp     NEWSTT                  ; CLEARC has emptied the stack
 
 ; --- GOSUB, GOTO, RETURN ----------------------------------------------------------------
 GOSUB:  lda     #GOSUTK
-        jsr     SALVAQ
-; Le destinazioni già trovate si ricordano in una tabella, con chiave la
-; posizione del numero nel programma.
+        jsr     SAVEQ
+; Targets already found are remembered in a table, whose key is the position of the number
+; in the program.
 GOTO:   ldy     TXTPTR+1
         cpy     #BUFPAG
-        beq     @cerca
-        largo
+        beq     @search
+        wide
         lda     TXTPTR
         and     #$003F
         asl
@@ -824,30 +824,30 @@ GOTO:   ldy     TXTPTR+1
         tax
         lda     a:CACHE,x
         cmp     TXTPTR
-        bne     @nuova
+        bne     @new
         lda     a:CACHE+2,x
         sta     TXTPTR
-        stretto
+        narrow
         rts
-@nuova: lda     TXTPTR
+@new:   lda     TXTPTR
         pha
         phx
-        stretto
-        jsr     @cerca
-        largo
+        narrow
+        jsr     @search
+        wide
         plx
         pla
         sta     a:CACHE,x
         lda     TXTPTR
         sta     a:CACHE+2,x
-        stretto
+        narrow
         rts
-@cerca: jsr     CHRGOT
+@search: jsr     CHRGOT
         jsr     LINGET
         jsr     REMN
-        lda     CURLIN+1                ; più avanti o da capo?
+        lda     CURLIN+1                ; further on or from the start?
         cmp     LINNUM+1
-        bcs     @capo
+        bcs     @newline
         rep     #$20
         .a16
         tya
@@ -859,7 +859,7 @@ GOTO:   ldy     TXTPTR+1
         tax
         jsr     FNDLNC
         bra     :+
-@capo:  .a8
+@newline:  .a8
         .i8
         jsr     FNDLIN
 :       bcc     USERR
@@ -870,16 +870,16 @@ GOTO:   ldy     TXTPTR+1
         sbc     #0
         sta     TXTPTR+1
 GORTS:  rts
-USERR:  errore  ERRUS
+USERR:  throw  ERRUS
 
 RETURN: bne     GORTS
         lda     #GOSUTK
-        jsr     TROVAQ
+        jsr     FINDQ
         beq     :+
-        errore  ERRRG
-:       jsr     TORNAQ
-        jsr     TOGLIQ
-; Salta alla fine dell'istruzione.
+        throw  ERRRG
+:       jsr     RETURNQ
+        jsr     POPQ
+; Skips to the end of the statement.
 DATA:   jsr     DATAN
 ADDON:  tya
         clc
@@ -888,7 +888,7 @@ ADDON:  tya
         bcc     REMRTS
         inc     TXTPTR+1
 REMRTS: rts
-; Y = distanza dalla fine dell'istruzione (DATAN) o della riga (REMN).
+; Y = distance from the end of the statement (DATAN) or of the line (REMN).
 DATAN:  ldx     #':'
         bra     :+
 REMN:   ldx     #0
@@ -908,17 +908,17 @@ REMER:  lda     [TXTPTR],y
         bne     REMER
         beq     EXCHQT
 
-; Cerca sulla pila la prima voce GOSUB o DO (token in A) e ne lascia l'indirizzo
-; in T2. Z = 1 se c'è. Cercando un DO ci si ferma al primo GOSUB.
-TROVAQ: largo
+; Searches the stack for the first GOSUB or DO entry (token in A) and leaves its address in
+; T2. Z = 1 if it is there. When looking for a DO it stops at the first GOSUB.
+FINDQ:  wide
         and     #$00FF
         sta     T3
-        ldx     RPILA
-@voce:  lda     a:0,x
+        ldx     RSTACK
+@entry: lda     a:0,x
         and     #$00FF
         beq     @no
         cmp     T3
-        beq     @si
+        beq     @yes
         cmp     #GOSUTK
         beq     @no
         cmp     #FORTK
@@ -931,21 +931,21 @@ TROVAQ: largo
         clc
         adc     #FORSIZ
 :       tax
-        bra     @voce
-@si:    stx     T2
-        stretto
+        bra     @entry
+@yes:   stx     T2
+        narrow
         lda     #0
         rts
-@no:    stretto
+@no:    narrow
         lda     #1
         rts
-; Toglie dalla pila la voce T2, GOSUB o DO, e quelle sopra.
-TOGLIQ: largo
+; Pops entry T2, GOSUB or DO, and those above it.
+POPQ:   wide
         lda     T2
         clc
         adc     #GOSSIZ
-        sta     RPILA
-        stretto
+        sta     RSTACK
+        narrow
         rts
 
 ; --- ON ... GOTO ----------------------------------------------------------------------
@@ -969,7 +969,7 @@ ONGLP1: jsr     CHRGET
         pla
 ONGRTS: rts
 
-; Legge un numero di riga in LINNUM. In uscita A è il carattere che segue.
+; Reads a line number into LINNUM. On exit A is the character that follows.
 LINGET: ldx     #0
         stx     LINNUM
         stx     LINNUM+1
@@ -978,7 +978,7 @@ MORLIN: bcs     ONGRTS
         sta     CHARAC
         lda     LINNUM+1
         sta     INDEX
-        cmp     #25                     ; fino a 63999
+        cmp     #25                     ; up to 63999
         jcs     SNERR
         lda     LINNUM
         asl
@@ -1026,7 +1026,7 @@ QINTGR: bpl     COPFLT
         rts
 COPFLT: jmp     MOVVF
 COPSTR: pla
-INPCOM: ldwd    FORPNT                  ; TI$ non esiste: vale la costante ZERO
+INPCOM: ldwd    FORPNT                  ; TI$ does not exist: it is the constant ZERO
         cpy     #>ZERO
         bne     GETSPT
         cmp     #<ZERO
@@ -1037,7 +1037,7 @@ INPCOM: ldwd    FORPNT                  ; TI$ non esiste: vale la costante ZERO
         ldy     #0
         sty     FACEXP
         sty     FACSGN
-TIMELP: sty     FBUFPT                  ; HHMMSS diventa un numero di sessantesimi
+TIMELP: sty     FBUFPT                  ; HHMMSS becomes a number of sixtieths
         jsr     TIMNUM
         jsr     MUL10
         inc     FBUFPT
@@ -1070,7 +1070,7 @@ TIMNUM: lda     (INDEX),y
 FCERR2: jmp     FCERR
 GOTNUM: sbc     #'0'-1
         jmp     FINLOG
-; Un risultato temporaneo passa alla variabile, un'altra variabile si copia.
+; A temporary result moves to the variable, another variable is copied.
 GETSPT: lda     FACLO
         cmp     #>TEMPST
         bne     COPY
@@ -1124,7 +1124,7 @@ PRINTC: beq     PRTRTS
         jsr     OUTSPC
         bra     NEWCHR
 PRTRTS: rts
-COMPRT: jsr     COLONNA                 ; alla prossima zona di 10 colonne
+COMPRT: jsr     COLUMN                  ; to the next zone of 10 columns
         sec
 MORCO1: sbc     #CLMWID
         bcs     MORCO1
@@ -1138,7 +1138,7 @@ TABER:  php
         jmp     SNERR
 :       plp
         bcc     XSPAC
-        jsr     COLONNA
+        jsr     COLUMN
         sta     T1
         txa
         sec
@@ -1153,8 +1153,8 @@ NOTABR: jsr     CHRGET
 XSPAC1: jsr     OUTSPC
         bra     XSPAC2
 
-; A = colonna del cursore. Conserva X e Y.
-COLONNA:
+; A = cursor column. Preserves X and Y.
+COLUMN:
         phx
         phy
         sec
@@ -1164,8 +1164,8 @@ COLONNA:
         plx
         rts
 
-; Come nel V2, dopo un numero si va avanti di un posto senza cancellarlo. Nei file va
-; uno spazio.
+; As in V2, after a number the cursor moves one place forward without erasing it. In files a
+; space goes there.
 OUTSPC: lda     CHANNL
         beq     :+
         lda     #' '
@@ -1173,7 +1173,7 @@ OUTSPC: lda     CHANNL
 :       lda     #29
         jmp     OUTDO
 
-; Scrive il testo in [Y,A] del banco delle variabili, chiuso da uno zero.
+; Writes the text at [Y,A] of the variable bank, ended by a zero.
 STROUT: phy
         pha
         rep     #$30
@@ -1182,10 +1182,10 @@ STROUT: phy
         pla
         ldx     #BVAR
         jsl     K_STROUT
-        stretto
+        narrow
         rts
 
-; Scrive la stringa del descrittore in FACMO.
+; Writes the string of the descriptor in FACMO.
 STRPRT: jsr     FREFAC
         tax
         ldy     #0
@@ -1203,13 +1203,13 @@ TRMNOK: lda     INPFLG
         bmi     GETDTL
         ldy     #255
         bra     STCURL
-GETDTL: ldwd    DATLIN                  ; l'errore è nella riga del DATA
+GETDTL: ldwd    DATLIN                  ; the error is in the line of the DATA
 STCURL: stwd    CURLIN
         jmp     SNERR
 DOAGIN: lda     CHANNL
         beq     :+
-        errore  ERRBD
-:       scrivi  TRYAGN
+        throw  ERRBD
+:       write  TRYAGN
         ldwd    OLDTXT
         stwd    TXTPTR
         rts
@@ -1218,7 +1218,7 @@ GET:    jsr     ERRDIR
         cmp     #'#'
         bne     :+
         jsr     CHRGET
-        jsr     INGRESSO
+        jsr     INCHANNEL
 :       lda     #0
         sta     f:BUFL+1
         ldxyi   BUF+1
@@ -1226,11 +1226,11 @@ GET:    jsr     ERRDIR
         jsr     INPCO1
         bra     IODONE
 
-INPUTN: jsr     INGRESSO
+INPUTN: jsr     INCHANNEL
         jsr     NOTQTI
 IODONE: lda     CHANNL
         beq     IORTS
-IORELE: jsl     K_CLRCHN                ; di nuovo tastiera e schermo
+IORELE: jsl     K_CLRCHN                ; back to keyboard and screen
         stz     CHANNL
 IORTS:  rts
 
@@ -1246,8 +1246,8 @@ GETAGN: jsr     QINLIN
         lda     f:BUFL
         bne     INPCON
         lda     CHANNL
-        jeq     DATA                    ; solo RETURN: le variabili non cambiano
-        jsl     K_READST                ; una riga vuota di un file si salta
+        jeq     DATA                    ; only RETURN: the variables do not change
+        jsl     K_READST                ; an empty line of a file is skipped
         and     #64
         beq     GETAGN
         ldxyi   BUF-1
@@ -1260,7 +1260,7 @@ QINLIN: lda     CHANNL
         jmp     INLIN
 
 READ:   ldxy    DATPTR
-        lda     #$98                    ; bit 7 a 1, bit 6 a 0
+        lda     #$98                    ; bit 7 at 1, bit 6 at 0
         bra     INPCO1
 INPCON: lda     #0
 INPCO1: sta     INPFLG
@@ -1296,7 +1296,7 @@ DATBK1: jsr     CHRGET
         bpl     NUMINS
         bit     INPFLG
         bvc     SETQUT
-        ldxyi   BUF                     ; GET prende anche gli spazi
+        ldxyi   BUF                     ; GET takes spaces too
         stxy    TXTPTR
         lda     #0
         sta     CHARAC
@@ -1332,7 +1332,7 @@ TRMOK:  ldwd    TXTPTR
         beq     VAREND
         jsr     CHKCOM
         jmp     INLOOP
-; Cerca il prossimo DATA.
+; Looks for the next DATA.
 DATLOP: jsr     DATAN
         iny
         tax
@@ -1340,7 +1340,7 @@ DATLOP: jsr     DATAN
         iny
         lda     [TXTPTR],y
         bne     :+
-        errore  ERROD
+        throw  ERROD
 :       iny
         lda     [TXTPTR],y
         sta     DATLIN
@@ -1362,12 +1362,12 @@ VAREND: ldwd    INPPTR
         ldx     INPFLG
         bpl     VARY0
         jmp     RESFIN
-VARY0:  tax                             ; resta qualcosa che nessuno ha chiesto?
+VARY0:  tax                             ; is there something left that no one asked for?
         lda     f:BUFL,x
         beq     INPRTS
         lda     CHANNL
         bne     INPRTS
-        scrivi  EXIGNT
+        write  EXIGNT
 INPRTS: rts
 
 ; --- NEXT -------------------------------------------------------------------------------
@@ -1378,46 +1378,46 @@ GETFOR: jsr     PTRGET
 STXFOR: stwd    FORPNT
         jsr     FNDFOR
         beq     HAVFOR
-        errore  ERRNF
-HAVFOR: ldwd    T2                      ; i cicli interni finiscono qui
-        stwd    RPILA
+        throw  ERRNF
+HAVFOR: ldwd    T2                      ; inner loops end here
+        stwd    RSTACK
         lda     #3
-        jsr     VOCEA
+        jsr     ENTRYA
         jsr     MOVFM
         ldy     #8
-        lda     (RPILA),y
+        lda     (RSTACK),y
         sta     FACSGN
         ldwd    FORPNT
         jsr     FADD
         jsr     MOVVF
         lda     #9
-        jsr     VOCEA
+        jsr     ENTRYA
         jsr     FCOMP
         ldy     #8
         sec
-        sbc     (RPILA),y
+        sbc     (RSTACK),y
         beq     LOOPDN
-        largo
-        ldx     RPILA
+        wide
+        ldx     RSTACK
         lda     a:14,x
         sta     CURLIN
         lda     a:16,x
         sta     TXTPTR
-        stretto
+        narrow
         rts
-LOOPDN: largo
-        lda     RPILA
+LOOPDN: wide
+        lda     RSTACK
         clc
         adc     #FORSIZ
-        sta     RPILA
-        stretto
+        sta     RSTACK
+        narrow
         jsr     CHRGOT
         cmp     #','
         bne     INPRTS
         jsr     CHRGET
         jmp     GETFOR
 
-; --- Espressioni ------------------------------------------------------------------------
+; --- Expressions ------------------------------------------------------------------------
 FRMNUM: jsr     FRMEVL
 CHKNUM: clc
         bra     CHKVAL
@@ -1427,7 +1427,7 @@ CHKVAL: bit     VALTYP
         bcs     CHKERR
 CHKOK:  rts
 DOCSTR: bcs     CHKOK
-CHKERR: errore  ERRTM
+CHKERR: throw  ERRTM
 
 FRMEVL: ldx     TXTPTR
         bne     FRMEV1
@@ -1552,7 +1552,7 @@ PULSTK: pla
 QOPRTS: lda     FACEXP
         rts
 
-; Un termine: numero, variabile, funzione, parentesi.
+; A term: number, variable, function, parentheses.
 EVAL:   jml     [V_EVAL]
 eval_base:
         clr     VALTYP
@@ -1569,7 +1569,7 @@ EVAL2:  jsr     ISLETC
 QDOT:   cmp     #'.'
         beq     EVAL1
         cmp     #'$'
-        jeq     ESADEC
+        jeq     HEXCONST
         cmp     #MINUTK
         beq     DOMIN
         cmp     #PLUSTK
@@ -1606,11 +1606,11 @@ CHKCLS: lda     #')'
 CHKOPN: lda     #'('
         bra     SYNCHR
 CHKCOM: lda     #','
-; Il carattere attuale deve essere A; passa al successivo.
+; The current character must be A; moves to the next one.
 SYNCHR: cmp     [TXTPTR]
         bne     SNERR
         jmp     CHRGET
-SNERR:  errore  ERRSN
+SNERR:  throw  ERRSN
 DOMIN:  ldy     #NEGTAB-OPTAB
 GONPRC: pla
         pla
@@ -1622,7 +1622,7 @@ ISVRET: stwd    FACMO
         beq     GOOO
         ldx     #0
         stx     FACOV
-        jsr     SPECIALE
+        jsr     ISSPECIAL
         bne     STRRTS
         lda     VARNAM                  ; TI$
         cmp     #'T'
@@ -1650,7 +1650,7 @@ GOOO:   ldx     INTFLG
         tay
         txa
         jmp     GIVAYF
-GOOOOO: jsr     SPECIALE
+GOOOOO: jsr     ISSPECIAL
         bne     GOMOVF
         ldwd    VARNAM
         cmp     #'T'
@@ -1662,7 +1662,7 @@ GOOOOO: jsr     SPECIALE
         ldx     #160
         sec
         jmp     FLOATB
-QSTATV: cmp     #'S'                    ; ST, lo stato dell'ultima lettura o scrittura
+QSTATV: cmp     #'S'                    ; ST, the status of the last read or write
         bne     GOMOVF
         cpy     #'T'
         bne     GOMOVF
@@ -1670,15 +1670,15 @@ QSTATV: cmp     #'S'                    ; ST, lo stato dell'ultima lettura o scr
         jmp     FLOAT
 GOMOVF: ldwd    FACMO
         jmp     MOVFM
-; Z = 1 se la variabile appena cercata non esiste, come TI, TI$ e ST.
-SPECIALE:
+; Z = 1 if the variable just looked up does not exist, like TI, TI$ and ST.
+ISSPECIAL:
         lda     FACMO
         cmp     #<ZERO
         bne     :+
         lda     FACLO
         cmp     #>ZERO
 :       rts
-; Orologio in FAC, da FACHO a FACLO. Y = 0.
+; Clock in FAC, from FACHO to FACLO. Y = 0.
 GETTIM: jsl     K_RDTIM
         stx     FACMOH
         sta     FACLO
@@ -1688,7 +1688,7 @@ GETTIM: jsl     K_RDTIM
         sty     FACHO
         rts
 
-; Funzioni. Le prime hanno un argomento, LEFT$, RIGHT$ e MID$ di più.
+; Functions. The first ones have one argument, LEFT$, RIGHT$ and MID$ more.
 ISFUN:  cmp     #GOTK
         jcs     FUNZN
         sec
@@ -1718,7 +1718,7 @@ ISFUN:  cmp     #GOTK
 OKNORM: jsr     PARCHK
         plx
 FINGO:  jsr     (FUNDSP,x)
-        jmp     CHKNUM                  ; le funzioni che danno stringhe non tornano qui
+        jmp     CHKNUM                  ; functions that give strings do not return here
 
 OROP:   ldy     #255
         bra     :+
@@ -1750,7 +1750,7 @@ DOREL:  jsr     CHKVAL
         ora     #127
         and     ARGHO
         sta     ARGHO
-        ; FCOMP legge dal banco delle variabili: l'operando va copiato lì
+        ; FCOMP reads from the variable bank: the operand must be copied there
         ldx     #4
 :       lda     ARGEXP,x
         sta     a:TEMPF1,x
@@ -1800,7 +1800,7 @@ DOCMP:  inx
         lda     #255
 GOFLOT: jmp     FLOAT
 
-; --- DIM e ricerca delle variabili --------------------------------------------------------
+; --- DIM and variable lookup --------------------------------------------------------------
 DIM3:   jsr     CHKCOM
 DIM:    tax
         jsr     PTRGT1
@@ -1808,7 +1808,7 @@ DIM:    tax
         bne     DIM3
         rts
 
-; Legge il nome di una variabile e ne trova o crea il posto: [Y,A] = VARPNT.
+; Reads the name of a variable and finds or creates its place: [Y,A] = VARPNT.
 PTRGET: ldx     #0
         jsr     CHRGOT
 PTRGT1: stx     DIMFLG
@@ -1852,7 +1852,7 @@ STRNAM: stx     VARNAM+1
         sbc     #'('
         jeq     ISARY
         stz     SUBFLG
-        largo
+        wide
         ldx     #VARTAB
         lda     VARNAM
 :       cpx     ARYTAB
@@ -1870,11 +1870,11 @@ STRNAM: stx     VARNAM+1
 FINPTR: inx
         inx
         stx     VARPNT
-        stretto
+        narrow
         ldwd    VARPNT
         rts
 
-; C = 1 se A è una lettera.
+; C = 1 if A is a letter.
 ISLETC: cmp     #'A'
         bcc     ISLRTS
         sbc     #'Z'+1
@@ -1882,12 +1882,12 @@ ISLETC: cmp     #'A'
         sbc     #256-'Z'-1
 ISLRTS: rts
 
-; La variabile non c'è. In un'espressione vale zero, senza crearla.
+; The variable is not there. In an expression it is zero, without creating it.
 NOTFNS: .a16
         .i16
-        lda     1,s                     ; chi ha chiamato?
+        lda     1,s                     ; who called?
         cmp     #.loword(ISVRET-1)
-        stretto
+        narrow
         bne     NOTEVL
 LDZR:   ldwdi   ZERO
         rts
@@ -1903,18 +1903,18 @@ QSTAVR: cmp     #'S'
         bne     VAROK
         cpy     #'T'
         beq     GOBADV
-VAROK:  largo                           ; 7 byte in più, spostando le matrici
+VAROK:  wide                            ; 7 more bytes, moving the arrays
         lda     STREND
         clc
         adc     #7
-        stretto
+        narrow
         jcs     OMERR
         pha
         xba
         tay
         pla
         jsr     REASON
-        largo
+        wide
         lda     STREND
         sec
         sbc     ARYTAB
@@ -1947,9 +1947,9 @@ VAROK:  largo                           ; 7 byte in più, spostando le matrici
         .a8
         .i8
 
-; --- Matrici --------------------------------------------------------------------------
-; Nome (2), lunghezza (2), numero di dimensioni (1), dimensioni (2 l'una, byte alto
-; per primo), valori.
+; --- Arrays ---------------------------------------------------------------------------
+; Name (2), length (2), number of dimensions (1), dimensions (2 each, high byte
+; first), values.
 FMAPTR: lda     COUNT
         asl
         adc     #5
@@ -1986,13 +1986,13 @@ INDLOP: tya
         pulwd   VARNAM
         pla
         tay
-        lda     2,s                     ; l'indice va sotto DIMFLG e VALTYP
+        lda     2,s                     ; the subscript goes below DIMFLG and VALTYP
         pha
         lda     2,s
         pha
-        lda     INDICE
+        lda     INDEX_
         sta     4,s
-        lda     INDICE+1
+        lda     INDEX_+1
         sta     3,s
         iny
         jsr     CHRGOT
@@ -2031,8 +2031,8 @@ NMARY1: iny
         lda     (LOWTR),y
         adc     LOWTR+1
         bcc     LOPFDA
-BSERR:  errore  ERRBS
-FCERR:  errore  ERRFC
+BSERR:  throw  ERRBS
+FCERR:  throw  ERRFC
 GOTARY: ldx     #ERRDD
         lda     DIMFLG
         beq     :+
@@ -2128,9 +2128,9 @@ INLPNM: sta     CURTOL+1
         iny
         pla
         tax
-        sta     INDICE
+        sta     INDEX_
         pla
-        sta     INDICE+1
+        sta     INDEX_+1
         cmp     (LOWTR),y
         bcc     INLPN2
         bne     BSERR7
@@ -2146,11 +2146,11 @@ INLPN1: lda     CURTOL+1
         beq     ADDIND
         jsr     UMULT
         txa
-        adc     INDICE
+        adc     INDEX_
         tax
         tya
         ldy     INDEX1
-ADDIND: adc     INDICE+1
+ADDIND: adc     INDEX_+1
         stx     CURTOL
         dec     COUNT
         bne     INLPNM
@@ -2176,37 +2176,37 @@ STOML1: stx     ADDEND
         lda     VARPNT
 DIMRTS: rts
 
-; [X,A] = [X,Y] = CURTOL * (LOWTR),Y a 16 bit, senza segno. In uscita C = 0.
+; [X,A] = [X,Y] = CURTOL * (LOWTR),Y with 16 bits, unsigned. On exit C = 0.
 UMULT:  sty     INDEX
         lda     (LOWTR),y
         sta     ADDEND
         dey
         lda     (LOWTR),y
 UMULTD: sta     ADDEND+1
-        largo
+        wide
         lda     #0
         bra     @bit
-@uno:   asl     ADDEND
-        bcs     @troppo
+@loop:  asl     ADDEND
+        bcs     @too_much
 @bit:   lsr     CURTOL
         bcc     :+
         clc
         adc     ADDEND
-        bcs     @troppo
+        bcs     @too_much
 :       ldx     CURTOL
-        bne     @uno
-        stretto
+        bne     @loop
+        narrow
         tax
         xba
         tay
         clc
         rts
-@troppo:
-        stretto
+@too_much:
+        narrow
         jmp     OMERR
 
-; --- FRE, POS, interi ----------------------------------------------------------------------
-; Diversamente dal V2, FRE non dà mai un numero negativo.
+; --- FRE, POS, integers --------------------------------------------------------------------
+; Unlike V2, FRE never gives a negative number.
 FRE:    lda     VALTYP
         beq     NOFREF
         jsr     FREFAC
@@ -2228,7 +2228,7 @@ GIVAYF: ldx     #0
         stwd    FACHO
         ldx     #144
         jmp     FLOATS
-POS:    jsr     COLONNA
+POS:    jsr     COLUMN
         tay
 SNGFLT: lda     #0
         beq     GIVAYF
@@ -2237,8 +2237,8 @@ SNGFLT: lda     #0
 ERRDIR: ldx     CURLIN+1
         inx
         bne     DIMRTS
-        errore  ERRID
-ERRGUF: errore  ERRUF
+        throw  ERRID
+ERRGUF: throw  ERRUF
 DEF:    jsr     GETFNM
         jsr     ERRDIR
         jsr     CHKOPN
@@ -2299,16 +2299,16 @@ DEFFIN: ldy     #0
         bne     :-
         rts
 
-; --- Stringhe ---------------------------------------------------------------------------------
+; --- Strings ----------------------------------------------------------------------------------
 STR:    jsr     CHKNUM
         ldy     #0
         jsr     FOUTC
         pla
         pla
 TIMSTR: ldwdi   LOFBUF
-; Fa una stringa dal testo in [Y,A]. STRLIT lo legge nel banco delle variabili ed
-; è per i numeri convertiti; STRTXL e STRLT2 lo leggono nel programma. Il testo
-; finisce con uno zero o con CHARAC o ENDCHR. STRNG2 punta a ciò che segue.
+; Makes a string from the text at [Y,A]. STRLIT reads it from the variable bank and is for
+; converted numbers; STRTXL and STRLT2 read it from the program. The text ends with a zero
+; or with CHARAC or ENDCHR. STRNG2 points to what follows.
 STRLIT: ldx     #BVAR
         bra     :+
 STRTXL: ldx     #BPRG
@@ -2349,11 +2349,11 @@ STRFI2: phy
         sta     (FRESPC),y
         tya
         bne     :-
-; Mette DSCTMP tra i descrittori temporanei: è il risultato, di tipo stringa.
+; Puts DSCTMP among the temporary descriptors: it is the result, of string type.
 PUTNEW: ldx     TEMPPT
         cpx     #<(TEMPST+STRSIZ*NUMTMP)
         bne     PUTNW1
-        errore  ERRST
+        throw  ERRST
 PUTNW1: lda     DSCTMP
         sta     a:PAGTMP,x
         lda     DSCTMP+1
@@ -2380,7 +2380,7 @@ STRSPA: jsr     GETSPA
         sta     DSCTMP
         rts
 
-; Posto per A caratteri: [Y,X] = FRESPC. Conserva A.
+; Room for A characters: [Y,X] = FRESPC. Preserves A.
 GETSPA: lsr     GARBFL
 TRYAG2: pha
         eor     #255
@@ -2422,7 +2422,7 @@ CAT:    lda     FACLO
         clc
         adc     (FACMO),y
         bcc     SIZEOK
-        errore  ERRLS
+        throw  ERRLS
 SIZEOK: jsr     STRINI
         jsr     MOVINS
         ldwd    DSCPNT
@@ -2459,7 +2459,7 @@ MVDONE: clc
         inc     FRESPC+1
 :       rts
 
-; Libera la stringa del descrittore: A = lunghezza, [Y,X] = INDEX = indirizzo.
+; Frees the string of the descriptor: A = length, [Y,X] = INDEX = address.
 FRESTR: jsr     CHKSTR
 FREFAC: ldwd    FACMO
 FRETMP: stwd    INDEX
@@ -2561,7 +2561,7 @@ MID2:   jsr     PREAM
         bcc     RLEFT3
         lda     FACLO
         bcs     RLEFT3
-; Parametri comuni a LEFT$, RIGHT$ e MID$.
+; Parameters shared by LEFT$, RIGHT$ and MID$.
 PREAM:  jsr     CHKCLS
         pla
         tay
@@ -2599,7 +2599,7 @@ CONINT: jsr     POSINT
         bne     GOFUC
         ldx     FACLO
         jmp     CHRGOT
-; VAL legge la stringa come se fosse testo del programma, nel suo banco.
+; VAL reads the string as if it were program text, in its own bank.
 VAL:    jsr     LEN1
         jeq     ZEROFC
         ldxy    TXTPTR
@@ -2637,7 +2637,7 @@ GETNUM: jsr     FRMNUM
         jsr     GETADR
 COMBYT: jsr     CHKCOM
         jmp     GETBYT
-; FAC in POKER, da 0 a 16777215.
+; FAC in POKER, from 0 to 16777215.
 GETADR: lda     FACSGN
         jmi     FCERR
         lda     FACEXP
@@ -2677,35 +2677,35 @@ WAITER: lda     [POKER]
         and     ANDMSK
         beq     WAITER
         rts
-; Il programma in linguaggio macchina parte in modo nativo, a 16 bit, con pagina
-; diretta e banco dati 0. Torna con RTL.
+; The machine language program starts in native mode, with 16 bits, with direct page and data
+; bank 0. It returns with RTL.
 SYS:    jsr     FRMNUM
         jsr     GETADR
         lda     #0
         pha
         plb
         phk
-        pea     @torna-1
-        largo
+        pea     @go_back-1
+        wide
         lda     #0
         jml     [POKER]
-@torna: rep     #$38
+@go_back: rep     #$38
         .a16
         .i16
         lda     #0
         tcd
-        stretto
+        narrow
         lda     #BVAR
         pha
         plb
         rts
-; USR passa dal suo vettore, con l'argomento in FAC. Torna con RTL.
+; USR goes through its vector, with the argument in FAC. It returns with RTL.
 USR:    phk
-        pea     @torna-1
+        pea     @go_back-1
         jml     [V_USR]
-@torna: rts
+@go_back: rts
 usr_base:
         jmp     FCERR
 
-        .include "nuove.s"
-        .include "reali.s"
+        .include "additions.s"
+        .include "floats.s"

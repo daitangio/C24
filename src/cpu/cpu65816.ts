@@ -1,10 +1,10 @@
-// CPU WDC 65C816.
+// WDC 65C816 CPU.
 //
-// Questo file non è scritto per il C24: viene dal progetto nes-emu di lmajamaa,
-// con licenza MIT (vedi LICENZA-nes-emu.txt in questa cartella).
+// This file was not written for the C24: it comes from the nes-emu project by lmajamaa,
+// under the MIT license (see LICENSE-nes-emu.txt in this folder).
 //   https://github.com/lmajamaa/nes-emu
 //   src/systems/snes/core/cpu.ts, commit 8192ff94da5cd2134312e8eb6880a32d8b575e4f
-// Sotto questa intestazione il file è identico all'originale: non modificarlo.
+// Below this header the file is identical to the original: do not modify it.
 
 // WDC 65C816, the SNES CPU (in the 5A22). Cycle behaviour follows bsnes: every bus access and
 // internal operation is one cycle, so instructions take as long as the work they do.

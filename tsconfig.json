@@ -1,6 +1,6 @@
 {
-  // Controlla i tipi di tutto il progetto. Non scrive file: Node esegue i
-  // sorgenti .ts direttamente, togliendo i tipi.
+  // Checks the types of the whole project. It writes no files: Node runs the .ts
+  // sources directly, stripping the types.
   "compilerOptions": {
     "target": "ES2023",
     "module": "NodeNext",
@@ -14,12 +14,12 @@
     "noFallthroughCasesInSwitch": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    // Solo sintassi che si può togliere: niente enum, namespace o proprietà
-    // dichiarate nel costruttore.
+    // Only syntax that can be stripped: no enum, namespace or properties declared
+    // in the constructor.
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "skipLibCheck": true
   },
-  "include": ["src", "strumenti", "test"]
+  "include": ["src", "tools", "test"]
 }

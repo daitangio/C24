@@ -1,8 +1,0 @@
-jsSID 0.9.1, di Mihaly Horvath (Hermit), 2016
-http://hermit.sidrip.com
-https://github.com/og2t/jsSID, commit 6ab1d70cb88326127dbf01a51a0ba4d50f77e732
-
-Il progetto non ha un file di licenza. Il suo README.txt dice:
-
- Licenses? The license is the popular WTF license, so 'do what the fukk you want with this code'. :)
- I'd be grateful if my name/credits won't be removed from it, but otherwise feel free to use it as you wish.
