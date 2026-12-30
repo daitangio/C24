@@ -1,458 +1,459 @@
-// Prove del SID. Molti casi e valori attesi vengono da test/sid_test.c di
-// ChronoCoders/C64 (licenza MIT, vedi src/chip/LICENZA-ChronoCoders-C64.txt).
+// SID tests. Many cases and expected values come from test/sid_test.c of
+// ChronoCoders/C64 (MIT license, see src/chip/LICENSE-ChronoCoders-C64.txt).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GATE, PERIODI, QUADRA, RING, RUMORE, SEGA, SID, SYNC, Sid, TEST, TRIANGOLO } from '../src/chip/sid.ts';
-import { creaFir, FASI, PRESE } from '../src/chip/ricampiona.ts';
-import { C24 } from '../src/macchina/c24.ts';
-import { posizione } from '../src/macchina/tastiera.ts';
+import { GATE, PERIODS, SQUARE, RING, NOISE, SAWTOOTH, SID, SYNC, Sid, TEST, TRIANGLE } from '../src/chip/sid.ts';
+import { createFir, PHASES, TAPS } from '../src/chip/resample.ts';
+import { C24 } from '../src/machine/c24.ts';
+import { position } from '../src/machine/keyboard.ts';
 import { ROM } from '../src/rom/rom.ts';
-import { Terminale } from '../strumenti/basic.ts';
+import { Terminal } from '../tools/basic.ts';
 
 const CLOCK = 1_022_727;
 const AUDIO = 48_000;
-const nuovo = () => new Sid(CLOCK);
+const next = () => new Sid(CLOCK);
 
-function imposta(s: Sid, voce: number, { hertz = 0, controllo = 0, ac = 0, sr = 0xf0, impulso = 0x800 }): void {
-  const frequenza = Math.round((hertz * 2 ** 24) / CLOCK);
-  const r = voce * SID.VOCE;
-  s.scrivi(r + SID.FREQ, frequenza & 0xff);
-  s.scrivi(r + SID.FREQ_ALTA, frequenza >> 8);
-  s.scrivi(r + SID.IMPULSO, impulso & 0xff);
-  s.scrivi(r + SID.IMPULSO_ALTO, impulso >> 8);
-  s.scrivi(r + SID.ATTACCO_CADUTA, ac);
-  s.scrivi(r + SID.SOSTEGNO_RILASCIO, sr);
-  s.scrivi(r + SID.CONTROLLO, controllo);
+function setUp(s: Sid, entry: number, { hertz = 0, control = 0, ac = 0, sr = 0xf0, pulse = 0x800 }): void {
+  const frequency = Math.round((hertz * 2 ** 24) / CLOCK);
+  const r = entry * SID.VOICE;
+  s.write(r + SID.FREQ, frequency & 0xff);
+  s.write(r + SID.FREQ_HIGH, frequency >> 8);
+  s.write(r + SID.PULSE, pulse & 0xff);
+  s.write(r + SID.PULSE_HIGH, pulse >> 8);
+  s.write(r + SID.ATTACK_DECAY, ac);
+  s.write(r + SID.SUSTAIN_RELEASE, sr);
+  s.write(r + SID.CONTROL, control);
 }
 
-function campiona(s: Sid, secondi: number): Float32Array {
-  const campioni = new Float32Array(Math.ceil(secondi * AUDIO) + 1000);
+function sample(s: Sid, seconds: number): Float32Array {
+  const samples = new Float32Array(Math.ceil(seconds * AUDIO) + 1000);
   let n = 0;
-  for (let resta = Math.round(secondi * CLOCK); resta > 0; resta -= 17_045) {
-    s.avanza(Math.min(resta, 17_045));
-    campioni.set(s.campioni.subarray(0, s.pronti), n);
-    n += s.pronti;
-    s.pronti = 0;
+  for (let stays = Math.round(seconds * CLOCK); stays > 0; stays -= 17_045) {
+    s.advance(Math.min(stays, 17_045));
+    samples.set(s.samples.subarray(0, s.ready), n);
+    n += s.ready;
+    s.ready = 0;
   }
-  return campioni.subarray(0, n);
+  return samples.subarray(0, n);
 }
 
-// Ampiezza di una frequenza negli ultimi 16.384 campioni, con finestra di Hann.
-function ampiezza(x: Float32Array, hertz: number): number {
+// Amplitude of a frequency in the last 16,384 samples, with a Hann window.
+function amplitude(x: Float32Array, hertz: number): number {
   const N = 16_384;
   let re = 0;
   let im = 0;
   for (let i = 0; i < N; i++) {
     const v = x[x.length - N + i] * (1 - Math.cos((2 * Math.PI * i) / N));
-    const angolo = (2 * Math.PI * hertz * i) / AUDIO;
-    re += v * Math.cos(angolo);
-    im += v * Math.sin(angolo);
+    const angle = (2 * Math.PI * hertz * i) / AUDIO;
+    re += v * Math.cos(angle);
+    im += v * Math.sin(angle);
   }
   return (2 * Math.hypot(re, im)) / N;
 }
 const decibel = (a: number, b: number) => 20 * Math.log10(a / b);
-const vicino = (a: number, b: number, scarto: number, cosa: string) => assert.ok(Math.abs(a - b) <= scarto, `${cosa}: ${a}, atteso ${b}`);
+const near = (a: number, b: number, tolerance: number, what: string) => assert.ok(Math.abs(a - b) <= tolerance, `${what}: ${a}, expected ${b}`);
 
-test('rumore: il primo valore è $FE e resta tale dopo il primo passo', () => {
-  const s = nuovo();
-  imposta(s, 2, { controllo: RUMORE });
-  assert.equal(s.leggi(SID.OSC3), 0xfe);
-  s.scrivi(2 * SID.VOCE + SID.FREQ_ALTA, 0x80);
-  s.avanza(16);
-  assert.equal(s.leggi(SID.OSC3), 0xfe);
-  const visti = new Set<number>();
-  for (let i = 0; i < 4000; i++) { s.avanza(32); visti.add(s.leggi(SID.OSC3)); }
-  assert.ok(visti.size > 250, 'poi prende quasi tutti i valori');
+test('noise: the first value is $FE and stays so after the first step', () => {
+  const s = next();
+  setUp(s, 2, { control: NOISE });
+  assert.equal(s.read(SID.OSC3), 0xfe);
+  s.write(2 * SID.VOICE + SID.FREQ_HIGH, 0x80);
+  s.advance(16);
+  assert.equal(s.read(SID.OSC3), 0xfe);
+  const seen = new Set<number>();
+  for (let i = 0; i < 4000; i++) { s.advance(32); seen.add(s.read(SID.OSC3)); }
+  assert.ok(seen.size > 250, 'then it takes almost all values');
 });
 
-test('rumore: solo insieme a un\'altra forma d\'onda perde bit, e TEST lo ripristina', () => {
-  const dopo = (controllo: number) => {
-    const s = nuovo();
-    s.scrivi(SID.FREQ_ALTA, 0x80);
-    s.scrivi(SID.CONTROLLO, controllo);
-    s.avanza(8192);
+test('noise: only together with another waveform does it lose bits, and TEST restores it', () => {
+  const after = (control: number) => {
+    const s = next();
+    s.write(SID.FREQ_HIGH, 0x80);
+    s.write(SID.CONTROL, control);
+    s.advance(8192);
     return s;
   };
-  const solo = dopo(RUMORE).voci[0].rumore;
-  assert.equal(dopo(SEGA).voci[0].rumore, solo);
-  const misto = dopo(RUMORE | SEGA);
-  assert.notEqual(misto.voci[0].rumore, solo);
-  // Un solo passo: si azzerano i bit d'uscita dove l'altra forma d'onda vale 0, gli altri no.
-  const passo = (controllo: number) => {
-    const s = nuovo();
-    s.scrivi(SID.CONTROLLO, controllo);
-    s.voci[0].rumore = 0x7fffff;
-    s.voci[0].fase = 0xa7ffff;
-    s.scrivi(SID.FREQ, 1);
-    s.avanza(1); // il bit 19 passa a 1 e la sega vale $A80
-    return s.voci[0].uscita() >> 4;
+  const alone = after(NOISE).voices[0].noise;
+  assert.equal(after(SAWTOOTH).voices[0].noise, alone);
+  const mixed = after(NOISE | SAWTOOTH);
+  assert.notEqual(mixed.voices[0].noise, alone);
+  // A single step: output bits are cleared where the other waveform is 0, the others are not.
+  const step = (control: number) => {
+    const s = next();
+    s.write(SID.CONTROL, control);
+    s.voices[0].noise = 0x7fffff;
+    s.voices[0].phase = 0xa7ffff;
+    s.write(SID.FREQ, 1);
+    s.advance(1); // bit 19 goes to 1 and the sawtooth is $A80
+    return s.voices[0].output() >> 4;
   };
-  assert.deepEqual([passo(RUMORE), passo(RUMORE | SEGA)], [0xff, 0xa8]);
-  misto.scrivi(SID.CONTROLLO, TEST);
-  assert.equal(misto.voci[0].rumore, 0x7ffff8);
+  assert.deepEqual([step(NOISE), step(NOISE | SAWTOOTH)], [0xff, 0xa8]);
+  mixed.write(SID.CONTROL, TEST);
+  assert.equal(mixed.voices[0].noise, 0x7ffff8);
 });
 
-test('forme d\'onda semplici', () => {
-  const s = nuovo();
-  const [voce] = s.voci;
-  const uscite = (controllo: number, fasi: number[]) => {
-    s.scrivi(SID.CONTROLLO, controllo);
-    return fasi.map((fase) => { voce.fase = fase; return voce.uscita(); });
+test('simple waveforms', () => {
+  const s = next();
+  const [entry] = s.voices;
+  const outputs = (control: number, phases: number[]) => {
+    s.write(SID.CONTROL, control);
+    return phases.map((phase) => { entry.phase = phase; return entry.output(); });
   };
-  assert.deepEqual(uscite(SEGA, [0, 0x800000, 0xabcdef]), [0, 0x800, 0xabc]);
-  assert.deepEqual(uscite(TRIANGOLO, [0, 0x800000, 0xabcdef]), [0, 0xfff, 0xa86]);
-  s.scrivi(SID.IMPULSO_ALTO, 0xf8); // contano solo i 4 bit bassi
-  assert.deepEqual(uscite(QUADRA, [0, 0x7fffff, 0x800000]), [0, 0, 0xfff]);
-  assert.deepEqual(uscite(QUADRA | TEST, [0x400000]), [0xfff], 'TEST tiene alta la quadra');
-  s.scrivi(SID.IMPULSO_ALTO, 0);
-  assert.deepEqual(uscite(QUADRA, [0, 0xffffff]), [0xfff, 0xfff], 'con impulso 0 non cambia mai');
-  uscite(SEGA, [0x123456]);
-  assert.deepEqual(uscite(0, [0xffffff]), [0x123], 'senza forma d\'onda resta l\'ultimo valore');
+  assert.deepEqual(outputs(SAWTOOTH, [0, 0x800000, 0xabcdef]), [0, 0x800, 0xabc]);
+  assert.deepEqual(outputs(TRIANGLE, [0, 0x800000, 0xabcdef]), [0, 0xfff, 0xa86]);
+  s.write(SID.PULSE_HIGH, 0xf8); // only the 4 low bits count
+  assert.deepEqual(outputs(SQUARE, [0, 0x7fffff, 0x800000]), [0, 0, 0xfff]);
+  assert.deepEqual(outputs(SQUARE | TEST, [0x400000]), [0xfff], 'TEST keeps the square wave high');
+  s.write(SID.PULSE_HIGH, 0);
+  assert.deepEqual(outputs(SQUARE, [0, 0xffffff]), [0xfff, 0xfff], 'with pulse 0 it never changes');
+  outputs(SAWTOOTH, [0x123456]);
+  assert.deepEqual(outputs(0, [0xffffff]), [0x123], 'without a waveform the last value remains');
 });
 
-test('forme d\'onda combinate: più deboli di quelle semplici, ma non mute', () => {
-  const s = nuovo();
-  const [voce] = s.voci;
-  s.scrivi(SID.IMPULSO_ALTO, 8);
-  for (const forme of [TRIANGOLO | SEGA, QUADRA | SEGA, QUADRA | TRIANGOLO, QUADRA | TRIANGOLO | SEGA]) {
-    s.scrivi(SID.CONTROLLO, forme);
-    const valori = Array.from({ length: 4096 }, (_, i) => { voce.fase = i << 12; return voce.uscita(); });
-    const massimo = Math.max(...valori);
-    assert.ok(massimo > 0x400 && massimo < 0xc00, `${forme}: massimo ${massimo}`);
-    if (forme & QUADRA) assert.ok(valori.slice(0, 2048).every((v) => v === 0), 'la quadra bassa azzera tutto');
+test('combined waveforms: weaker than the simple ones, but not silent', () => {
+  const s = next();
+  const [entry] = s.voices;
+  s.write(SID.PULSE_HIGH, 8);
+  for (const waveforms of [TRIANGLE | SAWTOOTH, SQUARE | SAWTOOTH, SQUARE | TRIANGLE, SQUARE | TRIANGLE | SAWTOOTH]) {
+    s.write(SID.CONTROL, waveforms);
+    const values = Array.from({ length: 4096 }, (_, i) => { entry.phase = i << 12; return entry.output(); });
+    const maximum = Math.max(...values);
+    assert.ok(maximum > 0x400 && maximum < 0xc00, `${waveforms}: maximum ${maximum}`);
+    if (waveforms & SQUARE) assert.ok(values.slice(0, 2048).every((v) => v === 0), 'the low square wave zeroes everything');
   }
 });
 
-test('RING e SYNC usano la voce precedente', () => {
-  const s = nuovo();
-  const [a, b, c] = s.voci;
-  s.scrivi(SID.CONTROLLO, TRIANGOLO | RING);
-  a.fase = 0x100000;
-  const prima = a.uscita();
-  b.fase = 0x800000;
-  assert.equal(a.uscita(), prima);
-  c.fase = 0x800000;
-  assert.equal(a.uscita(), 0xfff - prima);
+test('RING and SYNC use the previous voice', () => {
+  const s = next();
+  const [a, b, c] = s.voices;
+  s.write(SID.CONTROL, TRIANGLE | RING);
+  a.phase = 0x100000;
+  const before = a.output();
+  b.phase = 0x800000;
+  assert.equal(a.output(), before);
+  c.phase = 0x800000;
+  assert.equal(a.output(), 0xfff - before);
 
-  s.scrivi(SID.CONTROLLO, SEGA | SYNC);
-  s.scrivi(SID.FREQ, 1);
-  s.scrivi(2 * SID.VOCE + SID.FREQ, 1);
-  c.fase = 0x7ffffe;
-  a.fase = 0x400000;
-  s.avanza(1);
-  assert.equal(a.fase, 0x400001);
-  s.avanza(1);
-  assert.equal(a.fase, 0, 'riparte quando sale il bit alto della voce 3');
+  s.write(SID.CONTROL, SAWTOOTH | SYNC);
+  s.write(SID.FREQ, 1);
+  s.write(2 * SID.VOICE + SID.FREQ, 1);
+  c.phase = 0x7ffffe;
+  a.phase = 0x400000;
+  s.advance(1);
+  assert.equal(a.phase, 0x400001);
+  s.advance(1);
+  assert.equal(a.phase, 0, 'it restarts when the high bit of voice 3 rises');
 });
 
-test('inviluppo: tempi di attacco e caduta', () => {
-  const s = nuovo();
-  const [voce] = s.voci;
-  imposta(s, 0, { controllo: SEGA | GATE, sr: 0 });
-  s.avanza(255 * PERIODI[0] - 1);
-  assert.ok(voce.livello < 255);
-  s.avanza(1);
-  assert.equal(voce.livello, 255);
-  let cicli = 0;
-  while (voce.livello > 0 && cicli < 20_000) { s.avanza(1); cicli++; }
-  assert.equal(cicli, 756 * PERIODI[0], 'la discesa dura tre volte la salita');
+test('envelope: attack and decay times', () => {
+  const s = next();
+  const [entry] = s.voices;
+  setUp(s, 0, { control: SAWTOOTH | GATE, sr: 0 });
+  s.advance(255 * PERIODS[0] - 1);
+  assert.ok(entry.level < 255);
+  s.advance(1);
+  assert.equal(entry.level, 255);
+  let cycles = 0;
+  while (entry.level > 0 && cycles < 20_000) { s.advance(1); cycles++; }
+  assert.equal(cycles, 756 * PERIODS[0], 'the fall lasts three times the rise');
 });
 
-test('inviluppo: sostegno e rilascio', () => {
-  for (const sostegno of [0, 8, 15]) {
-    const s = nuovo();
-    imposta(s, 0, { controllo: SEGA | GATE, sr: sostegno << 4 });
-    s.avanza(10_000);
-    assert.equal(s.voci[0].livello, sostegno * 17);
-    s.scrivi(SID.CONTROLLO, SEGA);
-    s.avanza(10_000);
-    assert.equal(s.voci[0].livello, 0);
+test('envelope: sustain and release', () => {
+  for (const sustain of [0, 8, 15]) {
+    const s = next();
+    setUp(s, 0, { control: SAWTOOTH | GATE, sr: sustain << 4 });
+    s.advance(10_000);
+    assert.equal(s.voices[0].level, sustain * 17);
+    s.write(SID.CONTROL, SAWTOOTH);
+    s.advance(10_000);
+    assert.equal(s.voices[0].level, 0);
   }
-  const s = nuovo();
-  imposta(s, 2, { controllo: SEGA | GATE, sr: 0x80 });
-  s.avanza(10_000);
-  assert.equal(s.leggi(SID.ENV3), 136);
-  s.scrivi(2 * SID.VOCE + SID.SOSTEGNO_RILASCIO, 0xf0);
-  s.avanza(10_000);
-  assert.equal(s.leggi(SID.ENV3), 0, 'alzare il sostegno non fa risalire il livello');
+  const s = next();
+  setUp(s, 2, { control: SAWTOOTH | GATE, sr: 0x80 });
+  s.advance(10_000);
+  assert.equal(s.read(SID.ENV3), 136);
+  s.write(2 * SID.VOICE + SID.SUSTAIN_RELEASE, 0xf0);
+  s.advance(10_000);
+  assert.equal(s.read(SID.ENV3), 0, 'raising the sustain does not raise the level again');
 });
 
-test('inviluppo: il contatore già oltre il nuovo periodo fa tutto il giro', () => {
-  for (const oltre of [0, 1, 291]) {
-    const s = nuovo();
-    const [voce] = s.voci;
-    imposta(s, 0, { controllo: SEGA | GATE, ac: 0xf0 });
-    while (voce.contatore !== PERIODI[0] + oltre) s.avanza(1);
-    s.scrivi(SID.ATTACCO_CADUTA, 0);
-    let cicli = 0;
-    while (voce.livello === 0) { s.avanza(1); cicli++; }
-    assert.equal(cicli, 0x8000 - oltre);
+test('envelope: a counter already past the new period goes all the way around', () => {
+  for (const past of [0, 1, 291]) {
+    const s = next();
+    const [entry] = s.voices;
+    setUp(s, 0, { control: SAWTOOTH | GATE, ac: 0xf0 });
+    while (entry.counter !== PERIODS[0] + past) s.advance(1);
+    s.write(SID.ATTACK_DECAY, 0);
+    let cycles = 0;
+    while (entry.level === 0) { s.advance(1); cycles++; }
+    assert.equal(cycles, 0x8000 - past);
   }
 });
 
-test('le voci ferme avanzano in un colpo solo, con lo stesso risultato', () => {
-  let seme = 3;
-  const caso = (n: number) => { seme = (Math.imul(seme, 1103515245) + 12345) >>> 0; return Math.floor((seme / 2 ** 32) * n); };
-  const [insieme, unoAUno] = [nuovo(), nuovo()];
-  const stato = (s: Sid) => s.voci.map((v) => [v.fase, v.rumore, v.livello, v.contatore, v.uscita()]);
+test('idle voices advance in one go, with the same result', () => {
+  let seed = 3;
+  const testCase = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return Math.floor((seed / 2 ** 32) * n); };
+  const [together, oneByOne] = [next(), next()];
+  const state = (s: Sid) => s.voices.map((v) => [v.phase, v.noise, v.level, v.counter, v.output()]);
   for (let i = 0; i < 400; i++) {
-    const registro = caso(21);
-    // Attacco e rilascio brevi, così le voci si fermano spesso.
-    const valore = registro % 7 >= 5 ? caso(256) & 0x33 : registro % 7 === 4 && caso(4) ? caso(16) << 4 : caso(256);
-    for (const s of [insieme, unoAUno]) s.scrivi(registro, valore);
-    const cicli = 1 + caso(40_000);
-    insieme.avanza(cicli);
-    for (let k = 0; k < cicli; k++) unoAUno.avanza(1);
-    assert.deepEqual(stato(insieme), stato(unoAUno), `passo ${i}`);
+    const register = testCase(21);
+    // Short attack and release, so that the voices often go idle.
+    const value = register % 7 >= 5 ? testCase(256) & 0x33 : register % 7 === 4 && testCase(4) ? testCase(16) << 4 : testCase(256);
+    for (const s of [together, oneByOne]) s.write(register, value);
+    const cycles = 1 + testCase(40_000);
+    together.advance(cycles);
+    for (let k = 0; k < cycles; k++) oneByOne.advance(1);
+    assert.deepEqual(state(together), state(oneByOne), `step ${i}`);
   }
 });
 
-test('i registri di comando non si leggono; i paddle assenti danno 255', () => {
-  const s = nuovo();
-  for (let r = 0; r <= SID.VOLUME; r++) s.scrivi(r, 0xff);
-  for (let r = 0; r <= SID.VOLUME; r++) assert.equal(s.leggi(r), 0);
-  assert.deepEqual([s.leggi(SID.POT_X), s.leggi(SID.POT_Y)], [255, 255]);
+test('control registers cannot be read; missing paddles give 255', () => {
+  const s = next();
+  for (let r = 0; r <= SID.VOLUME; r++) s.write(r, 0xff);
+  for (let r = 0; r <= SID.VOLUME; r++) assert.equal(s.read(r), 0);
+  assert.deepEqual([s.read(SID.POT_X), s.read(SID.POT_Y)], [255, 255]);
   s.paddle[1] = 40;
-  assert.equal(s.leggi(SID.POT_Y), 40);
+  assert.equal(s.read(SID.POT_Y), 40);
 });
 
-test('audio: numero di campioni, intonazione, armoniche e volume', () => {
-  const suona = (volume: number, controllo = TRIANGOLO) => {
-    const s = nuovo();
-    s.campionaA(AUDIO);
-    s.scrivi(SID.VOLUME, volume);
-    imposta(s, 0, { hertz: 1000, controllo: controllo | GATE });
-    return campiona(s, 0.6);
+test('audio: number of samples, pitch, harmonics and volume', () => {
+  const playing = (volume: number, control = TRIANGLE) => {
+    const s = next();
+    s.sampleAt(AUDIO);
+    s.write(SID.VOLUME, volume);
+    setUp(s, 0, { hertz: 1000, control: control | GATE });
+    return sample(s, 0.6);
   };
-  const x = suona(15);
-  vicino(x.length, 0.6 * AUDIO, 2, 'campioni');
-  const fondamentale = ampiezza(x, 1000);
-  vicino(fondamentale, 0.189, 0.002, 'ampiezza');
-  vicino(decibel(ampiezza(x, 3000), fondamentale), -19.1, 0.2, 'terza armonica del triangolo');
-  for (const hertz of [440, 1500, 7777, 17_368]) assert.ok(decibel(ampiezza(x, hertz), fondamentale) < -80, `rumore a ${hertz} Hz`);
-  vicino(ampiezza(suona(5), 1000) / fondamentale, 1 / 3, 0.001, 'volume 5 su 15');
-  assert.ok(suona(0).every((v) => v === 0));
-  const quadra = suona(15, QUADRA);
-  assert.ok(decibel(ampiezza(quadra, 2000), ampiezza(quadra, 1000)) < -60, 'la quadra al 50% non ha armoniche pari');
+  const x = playing(15);
+  near(x.length, 0.6 * AUDIO, 2, 'samples');
+  const fundamental = amplitude(x, 1000);
+  near(fundamental, 0.189, 0.002, 'amplitude');
+  near(decibel(amplitude(x, 3000), fundamental), -19.1, 0.2, 'third harmonic of the triangle');
+  for (const hertz of [440, 1500, 7777, 17_368]) assert.ok(decibel(amplitude(x, hertz), fundamental) < -80, `noise at ${hertz} Hz`);
+  near(amplitude(playing(5), 1000) / fundamental, 1 / 3, 0.001, 'volume 5 out of 15');
+  assert.ok(playing(0).every((v) => v === 0));
+  const square = playing(15, SQUARE);
+  assert.ok(decibel(amplitude(square, 2000), amplitude(square, 1000)) < -60, 'a 50% square wave has no even harmonics');
 });
 
-test('filtro: frequenza di taglio, uscite, risonanza e voce 3 esclusa', () => {
+test('filter: cutoff frequency, outputs, resonance and voice 3 muted', () => {
   const HERTZ = 2000;
-  const livello = (codice: number, uscite: number, risonanza = 0, voce = 0) => {
-    const s = nuovo();
-    s.campionaA(AUDIO);
-    s.scrivi(SID.TAGLIO, codice & 7);
-    s.scrivi(SID.TAGLIO_ALTO, codice >> 3);
-    s.scrivi(SID.RISONANZA, (risonanza << 4) | (uscite & 0x70 ? 1 << voce : 0));
-    s.scrivi(SID.VOLUME, uscite | 15);
-    imposta(s, voce, { hertz: HERTZ, controllo: TRIANGOLO | GATE });
-    return ampiezza(campiona(s, 0.5), HERTZ);
+  const level = (code: number, outputs: number, resonance = 0, entry = 0) => {
+    const s = next();
+    s.sampleAt(AUDIO);
+    s.write(SID.CUTOFF, code & 7);
+    s.write(SID.CUTOFF_HIGH, code >> 3);
+    s.write(SID.RESONANCE, (resonance << 4) | (outputs & 0x70 ? 1 << entry : 0));
+    s.write(SID.VOLUME, outputs | 15);
+    setUp(s, entry, { hertz: HERTZ, control: TRIANGLE | GATE });
+    return amplitude(sample(s, 0.5), HERTZ);
   };
-  const s = nuovo();
-  assert.equal(s.hertzTaglio, 30);
-  s.scrivi(SID.TAGLIO, 0xff);
-  s.scrivi(SID.TAGLIO_ALTO, 0xff);
-  assert.equal(s.hertzTaglio, 12_000);
+  const s = next();
+  assert.equal(s.cutoffHertz, 30);
+  s.write(SID.CUTOFF, 0xff);
+  s.write(SID.CUTOFF_HIGH, 0xff);
+  assert.equal(s.cutoffHertz, 12_000);
 
-  const diretto = livello(0, 0);
-  const codice = Math.round(((HERTZ - 30) / 11_970) * 2047);
-  const [BASSO, BANDA, ALTO] = [0x10, 0x20, 0x40];
-  for (const [nome, uscite] of [['basso', BASSO], ['banda', BANDA], ['alto', ALTO]] as const) {
-    vicino(decibel(livello(codice, uscite), diretto), -3, 0.3, `passa ${nome} al taglio`);
+  const direct = level(0, 0);
+  const code = Math.round(((HERTZ - 30) / 11_970) * 2047);
+  const [LOW_PASS, BAND_PASS, HIGH_PASS] = [0x10, 0x20, 0x40];
+  for (const [name, outputs] of [['low', LOW_PASS], ['band', BAND_PASS], ['high', HIGH_PASS]] as const) {
+    near(decibel(level(code, outputs), direct), -3, 0.3, `pass ${name} at the cutoff`);
   }
-  vicino(decibel(livello(2047, BASSO), diretto), 0, 0.2, 'passa basso tutto aperto');
-  vicino(decibel(livello(codice >> 2, BASSO), diretto), -24, 1.5, 'due ottave sopra il taglio');
-  vicino(decibel(livello(2047, ALTO), diretto), -31, 1.5, 'passa alto sotto il taglio');
-  assert.ok(decibel(livello(codice, BASSO | ALTO), diretto) < -30, 'basso e alto insieme: a quella frequenza si annullano');
-  vicino(decibel(livello(codice, BASSO, 15), diretto), 8.3, 0.4, 'risonanza massima');
-  assert.equal(livello(0, 0x80, 0, 2), 0);
-  assert.ok(livello(0, 0x80, 0, 1) > 0.1);
+  near(decibel(level(2047, LOW_PASS), direct), 0, 0.2, 'low-pass fully open');
+  near(decibel(level(code >> 2, LOW_PASS), direct), -24, 1.5, 'two octaves above the cutoff');
+  near(decibel(level(2047, HIGH_PASS), direct), -31, 1.5, 'high-pass below the cutoff');
+  assert.ok(decibel(level(code, LOW_PASS | HIGH_PASS), direct) < -30, 'low and high together: at that frequency they cancel out');
+  near(decibel(level(code, LOW_PASS, 15), direct), 8.3, 0.4, 'maximum resonance');
+  assert.equal(level(0, 0x80, 0, 2), 0);
+  assert.ok(level(0, 0x80, 0, 1) > 0.1);
 });
 
-test('audio: silenzio vero dopo una nota, e ripresa', () => {
-  const s = nuovo();
-  s.campionaA(AUDIO);
-  s.scrivi(SID.VOLUME, 15);
-  imposta(s, 0, { hertz: 500, controllo: SEGA | GATE });
-  assert.ok(campiona(s, 0.1).some((v) => Math.abs(v) > 0.1));
-  s.scrivi(SID.CONTROLLO, SEGA);
-  const coda = campiona(s, 2);
-  assert.ok(coda.slice(-AUDIO / 2).every((v) => v === 0));
-  vicino(coda.length, 2 * AUDIO, 2, 'campioni anche nel silenzio');
-  s.scrivi(SID.CONTROLLO, SEGA | GATE);
-  assert.ok(campiona(s, 0.1).some((v) => Math.abs(v) > 0.1));
-  s.campionaA(0);
-  s.avanza(100_000);
-  assert.equal(s.pronti, 0);
+test('audio: true silence after a note, and resuming', () => {
+  const s = next();
+  s.sampleAt(AUDIO);
+  s.write(SID.VOLUME, 15);
+  setUp(s, 0, { hertz: 500, control: SAWTOOTH | GATE });
+  assert.ok(sample(s, 0.1).some((v) => Math.abs(v) > 0.1));
+  s.write(SID.CONTROL, SAWTOOTH);
+  const queue = sample(s, 2);
+  assert.ok(queue.slice(-AUDIO / 2).every((v) => v === 0));
+  near(queue.length, 2 * AUDIO, 2, 'samples even in silence');
+  s.write(SID.CONTROL, SAWTOOTH | GATE);
+  assert.ok(sample(s, 0.1).some((v) => Math.abs(v) > 0.1));
+  s.sampleAt(0);
+  s.advance(100_000);
+  assert.equal(s.ready, 0);
 });
 
-test('registri a più byte: ogni parte cambia solo i suoi bit', () => {
-  const s = nuovo();
-  const [, voce] = s.voci;
-  const scrivi = (r: number, v: number) => s.scrivi(SID.VOCE + r, v);
-  scrivi(SID.FREQ, 0x34);
-  scrivi(SID.FREQ_ALTA, 0x12);
-  assert.equal(voce.frequenza, 0x1234);
-  scrivi(SID.FREQ, 0xcd);
-  scrivi(SID.FREQ_ALTA, 0xab);
-  assert.equal(voce.frequenza, 0xabcd);
-  scrivi(SID.IMPULSO_ALTO, 0xf5);
-  scrivi(SID.IMPULSO, 0x67);
-  assert.equal(voce.impulso, 0x567);
-  scrivi(SID.IMPULSO, 0x01);
-  scrivi(SID.IMPULSO_ALTO, 0x02);
-  assert.equal(voce.impulso, 0x201);
-  assert.deepEqual([s.voci[0].frequenza, s.voci[2].frequenza], [0, 0]);
-  // Il taglio ha 11 bit, i tre più bassi nel primo registro.
-  const codice = () => Math.round(((s.hertzTaglio - 30) / 11_970) * 2047);
-  s.scrivi(SID.TAGLIO, 0xfd);
-  assert.equal(codice(), 5);
-  s.scrivi(SID.TAGLIO_ALTO, 0x81);
-  assert.equal(codice(), 0x81 * 8 + 5);
-  s.scrivi(SID.TAGLIO, 0x02);
-  assert.equal(codice(), 0x81 * 8 + 2);
-  s.scrivi(SID.TAGLIO_ALTO, 0);
-  assert.equal(codice(), 2);
+test('multi-byte registers: each part changes only its own bits', () => {
+  const s = next();
+  const [, entry] = s.voices;
+  const write = (r: number, v: number) => s.write(SID.VOICE + r, v);
+  write(SID.FREQ, 0x34);
+  write(SID.FREQ_HIGH, 0x12);
+  assert.equal(entry.frequency, 0x1234);
+  write(SID.FREQ, 0xcd);
+  write(SID.FREQ_HIGH, 0xab);
+  assert.equal(entry.frequency, 0xabcd);
+  write(SID.PULSE_HIGH, 0xf5);
+  write(SID.PULSE, 0x67);
+  assert.equal(entry.pulse, 0x567);
+  write(SID.PULSE, 0x01);
+  write(SID.PULSE_HIGH, 0x02);
+  assert.equal(entry.pulse, 0x201);
+  assert.deepEqual([s.voices[0].frequency, s.voices[2].frequency], [0, 0]);
+  // The cutoff has 11 bits, the three lowest in the first register.
+  const code = () => Math.round(((s.cutoffHertz - 30) / 11_970) * 2047);
+  s.write(SID.CUTOFF, 0xfd);
+  assert.equal(code(), 5);
+  s.write(SID.CUTOFF_HIGH, 0x81);
+  assert.equal(code(), 0x81 * 8 + 5);
+  s.write(SID.CUTOFF, 0x02);
+  assert.equal(code(), 0x81 * 8 + 2);
+  s.write(SID.CUTOFF_HIGH, 0);
+  assert.equal(code(), 2);
 });
 
-test('TEST ferma la voce a fase zero, senza far scattare il SYNC di un\'altra', () => {
-  const s = nuovo();
-  const [a, b] = s.voci;
-  s.scrivi(SID.FREQ_ALTA, 0x80);
-  s.scrivi(SID.VOCE + SID.FREQ, 1);
-  s.scrivi(SID.VOCE + SID.CONTROLLO, SEGA | SYNC);
-  s.avanza(100);
-  s.scrivi(SID.CONTROLLO, SEGA | TEST);
-  b.fase = 0x1000;
-  s.avanza(1000);
-  assert.deepEqual([a.fase, b.fase], [0, 0x1000 + 1000]);
-  s.scrivi(SID.CONTROLLO, SEGA);
-  s.avanza(1);
-  assert.equal(a.fase, 0x8000);
+test('TEST stops the voice at phase zero, without firing the SYNC of another', () => {
+  const s = next();
+  const [a, b] = s.voices;
+  s.write(SID.FREQ_HIGH, 0x80);
+  s.write(SID.VOICE + SID.FREQ, 1);
+  s.write(SID.VOICE + SID.CONTROL, SAWTOOTH | SYNC);
+  s.advance(100);
+  s.write(SID.CONTROL, SAWTOOTH | TEST);
+  b.phase = 0x1000;
+  s.advance(1000);
+  assert.deepEqual([a.phase, b.phase], [0, 0x1000 + 1000]);
+  s.write(SID.CONTROL, SAWTOOTH);
+  s.advance(1);
+  assert.equal(a.phase, 0x8000);
 });
 
-test('rumore insieme a un\'altra forma d\'onda: restano i bit a 1 in tutte e due', () => {
-  const s = nuovo();
-  const [voce] = s.voci;
-  const uscita = (controllo: number) => { s.scrivi(SID.CONTROLLO, controllo); return voce.uscita(); };
-  voce.fase = 0xabcdef;
-  const [rumore, sega] = [uscita(RUMORE), uscita(SEGA)];
-  assert.equal(uscita(RUMORE | SEGA), rumore & sega);
-  assert.ok((rumore & sega) !== rumore && (rumore & sega) !== sega);
+test('noise together with another waveform: the bits that are 1 in both remain', () => {
+  const s = next();
+  const [entry] = s.voices;
+  const output = (control: number) => { s.write(SID.CONTROL, control); return entry.output(); };
+  entry.phase = 0xabcdef;
+  const [noise, sawtooth] = [output(NOISE), output(SAWTOOTH)];
+  assert.equal(output(NOISE | SAWTOOTH), noise & sawtooth);
+  assert.ok((noise & sawtooth) !== noise && (noise & sawtooth) !== sawtooth);
 });
 
-test('la voce 3 si toglie dall\'uscita diretta, non dal filtro', () => {
-  const picco = (instrada: number, volume: number, voce: number) => {
-    const s = nuovo();
-    s.campionaA(AUDIO);
-    s.scrivi(SID.TAGLIO_ALTO, 0xff);
-    s.scrivi(SID.RISONANZA, instrada);
-    s.scrivi(SID.VOLUME, volume);
-    imposta(s, voce, { hertz: 500, controllo: TRIANGOLO | GATE });
-    return campiona(s, 0.1).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+test('voice 3 is removed from the direct output, not from the filter', () => {
+  const peak = (routing: number, volume: number, entry: number) => {
+    const s = next();
+    s.sampleAt(AUDIO);
+    s.write(SID.CUTOFF_HIGH, 0xff);
+    s.write(SID.RESONANCE, routing);
+    s.write(SID.VOLUME, volume);
+    setUp(s, entry, { hertz: 500, control: TRIANGLE | GATE });
+    return sample(s, 0.1).reduce((m, v) => Math.max(m, Math.abs(v)), 0);
   };
-  const [ESCLUSA, BASSO] = [0x80, 0x10];
-  assert.ok(picco(0, 15, 2) > 0.2);
-  assert.equal(picco(0, 15 | ESCLUSA, 2), 0);
-  assert.ok(picco(4, 15 | ESCLUSA | BASSO, 2) > 0.2, 'passando dal filtro si sente');
-  assert.equal(picco(4, 15, 2), 0, 'nel filtro senza uscite scelte non si sente');
-  assert.ok(picco(3, 15, 2) > 0.2, 'il bit 2 riguarda solo la voce 3');
-  assert.equal(picco(2, 15, 1), 0);
+  const [MUTED, LOW_PASS] = [0x80, 0x10];
+  assert.ok(peak(0, 15, 2) > 0.2);
+  assert.equal(peak(0, 15 | MUTED, 2), 0);
+  assert.ok(peak(4, 15 | MUTED | LOW_PASS, 2) > 0.2, 'through the filter it can be heard');
+  assert.equal(peak(4, 15, 2), 0, 'in the filter without selected outputs it cannot be heard');
+  assert.ok(peak(3, 15, 2) > 0.2, 'bit 2 concerns only voice 3');
+  assert.equal(peak(2, 15, 1), 0);
 });
 
-test('l\'uscita resta tra -1 e 1 e non ha componente continua', () => {
-  const s = nuovo();
-  s.campionaA(AUDIO);
-  s.scrivi(SID.TAGLIO_ALTO, 0x20);
-  s.scrivi(SID.RISONANZA, 0xf7);
-  s.scrivi(SID.VOLUME, 0x7f);
-  for (const voce of [0, 1, 2]) imposta(s, voce, { hertz: 1500 + voce, controllo: QUADRA | GATE });
-  const forte = campiona(s, 1);
-  const estremi = [Math.min(...forte.slice(1000)), Math.max(...forte.slice(1000))];
-  assert.deepEqual(estremi, [-1, 1], 'con la risonanza al massimo il segnale si taglia');
+test('the output stays between -1 and 1 and has no DC component', () => {
+  const s = next();
+  s.sampleAt(AUDIO);
+  s.write(SID.CUTOFF_HIGH, 0x20);
+  s.write(SID.RESONANCE, 0xf7);
+  s.write(SID.VOLUME, 0x7f);
+  for (const entry of [0, 1, 2]) setUp(s, entry, { hertz: 1500 + entry, control: SQUARE | GATE });
+  const loud = sample(s, 1);
+  const extremes = [Math.min(...loud.slice(1000)), Math.max(...loud.slice(1000))];
+  assert.deepEqual(extremes, [-1, 1], 'with resonance at maximum the signal clips');
 
-  // Un impulso stretto sta quasi sempre dallo stesso lato: senza il condensatore avrebbe una media alta.
-  const impulso = nuovo();
-  impulso.campionaA(AUDIO);
-  impulso.scrivi(SID.VOLUME, 15);
-  imposta(impulso, 0, { hertz: 480, controllo: QUADRA | GATE, impulso: 0x199 });
-  const x = campiona(impulso, 1).slice(-AUDIO / 2);
+  // A narrow pulse stays almost always on the same side: without the capacitor it would
+  // have a high mean.
+  const pulse = next();
+  pulse.sampleAt(AUDIO);
+  pulse.write(SID.VOLUME, 15);
+  setUp(pulse, 0, { hertz: 480, control: SQUARE | GATE, pulse: 0x199 });
+  const x = sample(pulse, 1).slice(-AUDIO / 2);
   assert.ok(Math.max(...x.map(Math.abs)) > 0.2);
-  vicino(x.reduce((somma, v) => somma + v, 0) / x.length, 0, 0.002, 'media');
+  near(x.reduce((sum, v) => sum + v, 0) / x.length, 0, 0.002, 'mean');
 });
 
-test('il filtro di ricampionamento passa le frequenze udibili e ferma le altre', () => {
-  const ingresso = CLOCK / 4;
-  const fir = creaFir(ingresso);
-  assert.equal(fir.length, PRESE * FASI);
-  for (const fase of [0, 17, FASI - 1]) {
-    const riga = fir.subarray(fase * PRESE, (fase + 1) * PRESE);
-    const guadagno = (hertz: number) => {
+test('the resampling filter passes the audible frequencies and stops the others', () => {
+  const input = CLOCK / 4;
+  const fir = createFir(input);
+  assert.equal(fir.length, TAPS * PHASES);
+  for (const phase of [0, 17, PHASES - 1]) {
+    const row = fir.subarray(phase * TAPS, (phase + 1) * TAPS);
+    const gain = (hertz: number) => {
       let re = 0;
       let im = 0;
-      riga.forEach((x, k) => {
-        re += x * Math.cos((2 * Math.PI * hertz * k) / ingresso);
-        im += x * Math.sin((2 * Math.PI * hertz * k) / ingresso);
+      row.forEach((x, k) => {
+        re += x * Math.cos((2 * Math.PI * hertz * k) / input);
+        im += x * Math.sin((2 * Math.PI * hertz * k) / input);
       });
       return 20 * Math.log10(Math.hypot(re, im));
     };
-    vicino(guadagno(0), 0, 0.001, 'continua');
-    for (const hertz of [1000, 8000, 13_000]) vicino(guadagno(hertz), 0, 0.1, `${hertz} Hz`);
-    for (const hertz of [25_000, 40_000, 90_000]) assert.ok(guadagno(hertz) < -55, `${hertz} Hz: ${guadagno(hertz)}`);
+    near(gain(0), 0, 0.001, 'DC');
+    for (const hertz of [1000, 8000, 13_000]) near(gain(hertz), 0, 0.1, `${hertz} Hz`);
+    for (const hertz of [25_000, 40_000, 90_000]) assert.ok(gain(hertz) < -55, `${hertz} Hz: ${gain(hertz)}`);
   }
-  // L'ultima fase è la prima spostata di un campione intero.
-  for (let k = 1; k < PRESE; k++) vicino(fir[(FASI - 1) * PRESE + k], fir[k - 1], 1e-6, `coefficiente ${k}`);
+  // The last phase is the first one shifted by a whole sample.
+  for (let k = 1; k < TAPS; k++) near(fir[(PHASES - 1) * TAPS + k], fir[k - 1], 1e-6, `coefficient ${k}`);
 });
 
-test('i due SID sul bus: $D400 a sinistra, $D420 a destra, muti all\'accensione', () => {
+test('the two SIDs on the bus: $D400 on the left, $D420 on the right, silent at power-on', () => {
   const m = new C24({ rom: ROM });
-  for (const s of m.sid) s.scrivi(SID.VOLUME, 15);
-  for (let i = 0; i < 12; i++) m.eseguiQuadro();
-  const suoni = () => {
-    m.eseguiQuadro(); // la coda del suono di prima
-    for (const s of m.sid) s.pronti = 0;
-    for (let i = 0; i < 6; i++) m.eseguiQuadro();
-    return m.sid.map((s) => s.campioni.subarray(0, s.pronti).some((v) => Math.abs(v) > 0.05));
+  for (const s of m.sid) s.write(SID.VOLUME, 15);
+  for (let i = 0; i < 12; i++) m.runFrame();
+  const sounds = () => {
+    m.runFrame(); // the tail of the previous sound
+    for (const s of m.sid) s.ready = 0;
+    for (let i = 0; i < 6; i++) m.runFrame();
+    return m.sid.map((s) => s.samples.subarray(0, s.ready).some((v) => Math.abs(v) > 0.05));
   };
   for (const s of m.sid) {
-    s.campionaA(AUDIO);
-    imposta(s, 0, { hertz: 440, controllo: SEGA | GATE });
+    s.sampleAt(AUDIO);
+    setUp(s, 0, { hertz: 440, control: SAWTOOTH | GATE });
   }
-  assert.deepEqual(suoni(), [false, false], 'il Kernal ha azzerato il volume');
-  m.scrivi(0xd418, 15);
-  assert.deepEqual(suoni(), [true, false]);
-  m.scrivi(0xd418, 0);
-  m.scrivi(0xd438, 15);
-  assert.deepEqual(suoni(), [false, true]);
-  vicino(m.sid[0].pronti, (6 * AUDIO) / 60.05, 2, 'campioni in 6 quadri');
-  assert.equal(m.leggi(0xd43b), 0);
-  m.scrivi(0xd432, RUMORE);
-  assert.equal(m.leggi(0xd43b), 0xfe, 'OSC3 del secondo');
-  assert.equal(m.leggi(0xd41b), 0);
+  assert.deepEqual(sounds(), [false, false], 'the Kernal has cleared the volume');
+  m.write(0xd418, 15);
+  assert.deepEqual(sounds(), [true, false]);
+  m.write(0xd418, 0);
+  m.write(0xd438, 15);
+  assert.deepEqual(sounds(), [false, true]);
+  near(m.sid[0].ready, (6 * AUDIO) / 60.05, 2, 'samples in 6 frames');
+  assert.equal(m.read(0xd43b), 0);
+  m.write(0xd432, NOISE);
+  assert.equal(m.read(0xd43b), 0xfe, 'OSC3 of the second');
+  assert.equal(m.read(0xd41b), 0);
 });
 
-test('dal BASIC: una nota con POKE, l\'inviluppo con PEEK e RUN/STOP con RESTORE', () => {
+test('from BASIC: a note with POKE, the envelope with PEEK and RUN/STOP with RESTORE', () => {
   for (const standard of ['NTSC', 'PAL'] as const) {
-    const t = new Terminale({ standard });
-    t.batti('S=54272:POKE S+24,15:POKE S+19,0:POKE S+20,240:POKE S+14,154:POKE S+15,28:POKE S+18,33');
-    assert.match(t.batti('PRINT PEEK(S+28)'), / 255 /);
+    const t = new Terminal({ standard });
+    t.typeText('S=54272:POKE S+24,15:POKE S+19,0:POKE S+20,240:POKE S+14,154:POKE S+15,28:POKE S+18,33');
+    assert.match(t.typeText('PRINT PEEK(S+28)'), / 255 /);
     const [sid] = t.m.sid;
     const clock = standard === 'NTSC' ? 28_636_364 / 28 : 28_375_160 / 29;
-    sid.campionaA(AUDIO);
+    sid.sampleAt(AUDIO);
     let x: number[] = [];
-    for (let i = 0; i < 40; i++) { t.m.eseguiQuadro(); x = [...x, ...sid.campioni.subarray(0, sid.pronti)]; sid.pronti = 0; }
-    const hertz = (7322 * clock) / 2 ** 24; // circa un LA
-    const suono = Float32Array.from(x);
-    assert.ok(ampiezza(suono, hertz) > 0.1);
-    assert.ok(ampiezza(suono, hertz * 1.03) < ampiezza(suono, hertz) / 20);
+    for (let i = 0; i < 40; i++) { t.m.runFrame(); x = [...x, ...sid.samples.subarray(0, sid.ready)]; sid.ready = 0; }
+    const hertz = (7322 * clock) / 2 ** 24; // about an A
+    const sound = Float32Array.from(x);
+    assert.ok(amplitude(sound, hertz) > 0.1);
+    assert.ok(amplitude(sound, hertz * 1.03) < amplitude(sound, hertz) / 20);
 
-    t.m.tastiera.premi('stop', [posizione('STOP')]);
-    for (let i = 0; i < 3; i++) t.m.eseguiQuadro();
+    t.m.keyboard.press('stop', [position('STOP')]);
+    for (let i = 0; i < 3; i++) t.m.runFrame();
     t.m.restore();
-    for (let i = 0; i < 5; i++) t.m.eseguiQuadro();
-    sid.pronti = 0;
-    t.m.eseguiQuadro();
-    assert.ok(sid.pronti > 700 && sid.campioni.subarray(0, sid.pronti).every((v) => Math.abs(v) < 0.01), 'silenzio');
+    for (let i = 0; i < 5; i++) t.m.runFrame();
+    sid.ready = 0;
+    t.m.runFrame();
+    assert.ok(sid.ready > 700 && sid.samples.subarray(0, sid.ready).every((v) => Math.abs(v) < 0.01), 'silence');
   }
 });

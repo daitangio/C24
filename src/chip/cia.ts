@@ -1,294 +1,294 @@
-// CIA 6526: due porte, due timer, orologio, porta seriale e interrupt.
+// CIA 6526: two ports, two timers, clock, serial port and interrupts.
 //
-// Traduzione in TypeScript di src/cia.c del progetto ChronoCoders/C64, con
-// licenza MIT (vedi LICENZA-ChronoCoders-C64.txt in questa cartella).
+// TypeScript translation of src/cia.c from the ChronoCoders/C64 project, under the
+// MIT license (see LICENSE-ChronoCoders-C64.txt in this folder).
 //   https://github.com/ChronoCoders/C64, commit 14b5d5c0ae8adcf3217bae5da6245edf31035eb1
-// Sono rimasti i timer, gli interrupt, l'orologio e la seriale. Mancano i
-// collegamenti tipici del C64: qui le porte passano da una funzione della
-// macchina, che dice a che livello sono i piedini.
+// The timers, the interrupts, the clock and the serial port are still here. The wiring
+// specific to the C64 is not: here the ports go through a function of the machine,
+// which tells the level of the pins.
 //
-// I timer seguono il modello di Wolfgang Lorenz: un impulso entra in una catena
-// di 4 stadi e il conteggio avviene nell'ultimo. Un timer continuo con latch N
-// ha quindi un periodo di N + 1 cicli e non mostra mai lo zero.
+// The timers follow Wolfgang Lorenz's model: a pulse enters a pipeline of 4 stages
+// and the count happens in the last one. A continuous timer with latch N therefore
+// has a period of N + 1 cycles and never shows zero.
 
 export const CIA = {
   PRA: 0x0, PRB: 0x1, DDRA: 0x2, DDRB: 0x3,
   TALO: 0x4, TAHI: 0x5, TBLO: 0x6, TBHI: 0x7,
-  DECIMI: 0x8, SECONDI: 0x9, MINUTI: 0xa, ORE: 0xb,
+  TENTHS: 0x8, SECONDS: 0x9, MINUTES: 0xa, HOURS: 0xb,
   SDR: 0xc, ICR: 0xd, CRA: 0xe, CRB: 0xf,
 } as const;
 
-const AVVIO = 0x01;
-const UNA_VOLTA = 0x08;
-const CARICA = 0x10;
+const START = 0x01;
+const ONE_SHOT = 0x08;
+const LOAD = 0x10;
 const CRA_CNT = 0x20;
-const CRA_SERIALE = 0x40;
-const CRB_INGRESSO = 0x60;
+const CRA_SERIAL = 0x40;
+const CRB_INPUT = 0x60;
 const CRB_CNT = 0x20;
-const CRB_CASCATA = 0x40;
-const CRB_CASCATA_CNT = 0x60;
-const CRB_SVEGLIA = 0x80;
+const CRB_CASCADE = 0x40;
+const CRB_CASCADE_CNT = 0x60;
+const CRB_ALARM = 0x80;
 
 const ICR_TA = 0x01;
 const ICR_TB = 0x02;
-const ICR_OROLOGIO = 0x04;
-const ICR_SERIALE = 0x08;
+const ICR_CLOCK = 0x04;
+const ICR_SERIAL = 0x08;
 const ICR_FLAG = 0x10;
 const ICR_IR = 0x80;
 
-// Livelli dei piedini delle porte A e B, dati quelli prodotti dalla CIA.
-export type Piedini = (a: number, b: number) => readonly [a: number, b: number];
+// Levels of the pins of ports A and B, given those driven by the CIA.
+export type Pins = (a: number, b: number) => readonly [a: number, b: number];
 
 class Timer {
-  contatore = 0xffff;
+  counter = 0xffff;
   latch = 0xffff;
   cr = 0;
-  alimentato = false;       // conta a ogni ciclo del clock
-  forzaCarico = false;
-  finito = false;           // è passato da zero in questo ciclo
-  private catena = 0;       // stadi da 0 a 3
-  private attesa = false;   // fermo a zero fino al prossimo impulso (cascata)
+  clocked = false;       // counts on every clock cycle
+  forceLoad = false;
+  finished = false;           // passed through zero in this cycle
+  private pipeline = 0;       // stages 0 to 3
+  private wait = false;   // stopped at zero until the next pulse (cascade)
 
-  passo(impulso: boolean): void {
-    let c = (this.catena << 1) & 0x0f;
-    if (impulso || this.alimentato) c |= 1;
-    this.finito = false;
-    if (this.forzaCarico) {
-      this.contatore = this.latch;
-      this.attesa = this.forzaCarico = false;
+  step(pulse: boolean): void {
+    let c = (this.pipeline << 1) & 0x0f;
+    if (pulse || this.clocked) c |= 1;
+    this.finished = false;
+    if (this.forceLoad) {
+      this.counter = this.latch;
+      this.wait = this.forceLoad = false;
       c &= ~4;
     } else if (c & 8) {
-      if (this.attesa) {
-        this.contatore = this.latch;
-        this.attesa = false;
-        this.finito = true;
+      if (this.wait) {
+        this.counter = this.latch;
+        this.wait = false;
+        this.finished = true;
       } else {
-        this.contatore = (this.contatore - 1) & 0xffff;
-        if (this.contatore === 0) {
+        this.counter = (this.counter - 1) & 0xffff;
+        if (this.counter === 0) {
           if (c & 4) {
-            this.contatore = this.latch;
-            this.finito = true;
+            this.counter = this.latch;
+            this.finished = true;
             c &= ~4;
           } else {
-            this.attesa = true;
+            this.wait = true;
           }
         }
       }
     }
-    this.catena = c;
+    this.pipeline = c;
   }
 
-  controlla(valore: number, clock: boolean): void {
-    if (valore & CARICA) this.forzaCarico = true;
-    this.cr = valore & ~CARICA;
-    this.alimentato = clock && (valore & AVVIO) !== 0;
+  setControl(value: number, clock: boolean): void {
+    if (value & LOAD) this.forceLoad = true;
+    this.cr = value & ~LOAD;
+    this.clocked = clock && (value & START) !== 0;
   }
 
-  scriviBasso(valore: number): void {
-    this.latch = (this.latch & 0xff00) | valore;
+  writeLow(value: number): void {
+    this.latch = (this.latch & 0xff00) | value;
   }
 
-  scriviAlto(valore: number): void {
-    this.latch = (this.latch & 0x00ff) | (valore << 8);
-    if (!(this.cr & AVVIO)) this.contatore = this.latch;
+  writeHigh(value: number): void {
+    this.latch = (this.latch & 0x00ff) | (value << 8);
+    if (!(this.cr & START)) this.counter = this.latch;
   }
 
-  fermaSeUnaVolta(): void {
-    if (!(this.cr & UNA_VOLTA)) return;
-    this.cr &= ~AVVIO;
-    this.alimentato = false;
+  stopIfOneShot(): void {
+    if (!(this.cr & ONE_SHOT)) return;
+    this.cr &= ~START;
+    this.clocked = false;
   }
 }
 
-// Ore (bit 7 = PM), minuti, secondi e decimi in BCD, come nei registri.
-interface Ora { ore: number; minuti: number; secondi: number; decimi: number }
-const mezzanotte = (): Ora => ({ ore: 0, minuti: 0, secondi: 0, decimi: 0 });
+// Hours (bit 7 = PM), minutes, seconds and tenths in BCD, as in the registers.
+interface TimeOfDay { hours: number; minutes: number; seconds: number; tenths: number }
+const midnight = (): TimeOfDay => ({ hours: 0, minutes: 0, seconds: 0, tenths: 0 });
 
 export class Cia {
-  // Livello della linea di interrupt: vero quando la CIA la abbassa.
+  // Level of the interrupt line: true when the CIA pulls it low.
   irq = false;
   cnt = true;
 
-  private readonly piedini: Piedini;
-  private readonly cicliPerDecimo: number;
-  private porte = new Uint8Array(4);
+  private readonly pins: Pins;
+  private readonly cyclesPerTenth: number;
+  private ports = new Uint8Array(4);
   private ta = new Timer();
   private tb = new Timer();
   private flag = 0;
-  private maschera = 0;
-  private ritardo = 0;
-  private cntPrima = true;
-  private ora = mezzanotte();
-  private sveglia = mezzanotte();
-  private letta: Ora | null = null;
-  private orologioFermo = false;
-  private accumulo = 0;
+  private mask = 0;
+  private delay = 0;
+  private previousCnt = true;
+  private time = midnight();
+  private alarm = midnight();
+  private latched: TimeOfDay | null = null;
+  private clockStopped = false;
+  private accumulator = 0;
   private sdr = 0;
-  private bitDaInviare = 0;
-  private fronte = false;
+  private bitsToSend = 0;
+  private edge = false;
 
-  constructor(frequenza: number, piedini: Piedini = (a, b) => [a, b]) {
-    this.cicliPerDecimo = frequenza / 10;
-    this.piedini = piedini;
+  constructor(frequency: number, pins: Pins = (a, b) => [a, b]) {
+    this.cyclesPerTenth = frequency / 10;
+    this.pins = pins;
   }
 
   reset(): void {
     this.irq = false;
-    this.porte = new Uint8Array(4);
+    this.ports = new Uint8Array(4);
     this.ta = new Timer();
     this.tb = new Timer();
-    this.flag = this.maschera = this.ritardo = this.accumulo = 0;
-    this.sdr = this.bitDaInviare = 0;
-    this.ora = mezzanotte();
-    this.sveglia = mezzanotte();
-    this.letta = null;
-    this.orologioFermo = this.fronte = false;
+    this.flag = this.mask = this.delay = this.accumulator = 0;
+    this.sdr = this.bitsToSend = 0;
+    this.time = midnight();
+    this.alarm = midnight();
+    this.latched = null;
+    this.clockStopped = this.edge = false;
   }
 
-  // Fronte in discesa sul piedino FLAG.
-  fronteFlag(): void { this.flag |= ICR_FLAG; }
+  // Falling edge on the FLAG pin.
+  flagEdge(): void { this.flag |= ICR_FLAG; }
 
-  // Un ciclo del clock lento (circa 1 MHz).
+  // One cycle of the slow clock (about 1 MHz).
   clock(): void {
     const { ta, tb } = this;
-    const salita = this.cnt && !this.cntPrima;
+    const rising = this.cnt && !this.previousCnt;
 
-    ta.passo((ta.cr & CRA_CNT) !== 0 && (ta.cr & AVVIO) !== 0 && salita);
-    if (ta.finito) {
+    ta.step((ta.cr & CRA_CNT) !== 0 && (ta.cr & START) !== 0 && rising);
+    if (ta.finished) {
       this.flag |= ICR_TA;
-      this.inviaBit();
-      ta.fermaSeUnaVolta();
+      this.sendBit();
+      ta.stopIfOneShot();
     }
 
-    let impulso = false;
-    if (tb.cr & AVVIO) {
-      switch (tb.cr & CRB_INGRESSO) {
-        case CRB_CNT: impulso = salita; break;
-        case CRB_CASCATA: impulso = ta.finito; break;
-        case CRB_CASCATA_CNT: impulso = ta.finito && this.cnt; break;
+    let pulse = false;
+    if (tb.cr & START) {
+      switch (tb.cr & CRB_INPUT) {
+        case CRB_CNT: pulse = rising; break;
+        case CRB_CASCADE: pulse = ta.finished; break;
+        case CRB_CASCADE_CNT: pulse = ta.finished && this.cnt; break;
       }
     }
-    tb.passo(impulso);
-    if (tb.finito) {
+    tb.step(pulse);
+    if (tb.finished) {
       this.flag |= ICR_TB;
-      tb.fermaSeUnaVolta();
+      tb.stopIfOneShot();
     }
-    this.cntPrima = this.cnt;
+    this.previousCnt = this.cnt;
 
-    if (++this.accumulo >= this.cicliPerDecimo) {
-      this.accumulo -= this.cicliPerDecimo;
-      this.passaDecimo();
+    if (++this.accumulator >= this.cyclesPerTenth) {
+      this.accumulator -= this.cyclesPerTenth;
+      this.tickTenth();
     }
 
-    // Il bit 7 e la linea seguono la richiesta con un ciclo di ritardo.
-    this.ritardo = ((this.ritardo << 1) | (this.flag & this.maschera & 0x1f ? 1 : 0)) & 0xff;
-    if (this.ritardo & 2) this.flag |= ICR_IR;
+    // Bit 7 and the line follow the request with a delay of one cycle.
+    this.delay = ((this.delay << 1) | (this.flag & this.mask & 0x1f ? 1 : 0)) & 0xff;
+    if (this.delay & 2) this.flag |= ICR_IR;
     this.irq = (this.flag & ICR_IR) !== 0;
   }
 
-  // Avanza l'orologio di un decimo di secondo.
-  passaDecimo(): void {
-    if (this.orologioFermo) return;
-    const { ora, sveglia } = this;
-    if (ora.decimi < 9) {
-      ora.decimi++;
+  // Advances the clock by a tenth of a second.
+  tickTenth(): void {
+    if (this.clockStopped) return;
+    const { time, alarm } = this;
+    if (time.tenths < 9) {
+      time.tenths++;
     } else {
-      ora.decimi = 0;
-      ora.secondi = piuUno(ora.secondi);
-      if (ora.secondi === 0) {
-        ora.minuti = piuUno(ora.minuti);
-        if (ora.minuti === 0) ora.ore = oraDopo(ora.ore);
+      time.tenths = 0;
+      time.seconds = bcdIncrement(time.seconds);
+      if (time.seconds === 0) {
+        time.minutes = bcdIncrement(time.minutes);
+        if (time.minutes === 0) time.hours = nextHour(time.hours);
       }
     }
-    if (ora.decimi === sveglia.decimi && ora.secondi === sveglia.secondi
-      && ora.minuti === sveglia.minuti && ora.ore === sveglia.ore) this.flag |= ICR_OROLOGIO;
+    if (time.tenths === alarm.tenths && time.seconds === alarm.seconds
+      && time.minutes === alarm.minutes && time.hours === alarm.hours) this.flag |= ICR_CLOCK;
   }
 
-  // La seriale in uscita manda un bit ogni due passaggi del timer A.
-  private inviaBit(): void {
-    if (!(this.ta.cr & CRA_SERIALE) || !this.bitDaInviare) return;
-    this.fronte = !this.fronte;
-    if (!this.fronte && --this.bitDaInviare === 0) this.flag |= ICR_SERIALE;
+  // The serial output sends one bit every two underflows of timer A.
+  private sendBit(): void {
+    if (!(this.ta.cr & CRA_SERIAL) || !this.bitsToSend) return;
+    this.edge = !this.edge;
+    if (!this.edge && --this.bitsToSend === 0) this.flag |= ICR_SERIAL;
   }
 
-  private leggiPorta(quale: 0 | 1): number {
-    const [pra, prb, ddra, ddrb] = this.porte;
-    return this.piedini((pra | ~ddra) & 0xff, (prb | ~ddrb) & 0xff)[quale];
+  private readPort(which: 0 | 1): number {
+    const [pra, prb, ddra, ddrb] = this.ports;
+    return this.pins((pra | ~ddra) & 0xff, (prb | ~ddrb) & 0xff)[which];
   }
 
-  leggi(registro: number): number {
-    switch (registro) {
-      case CIA.PRA: return this.leggiPorta(0);
-      case CIA.PRB: return this.leggiPorta(1);
-      case CIA.TALO: return this.ta.contatore & 0xff;
-      case CIA.TAHI: return this.ta.contatore >> 8;
-      case CIA.TBLO: return this.tb.contatore & 0xff;
-      case CIA.TBHI: return this.tb.contatore >> 8;
-      case CIA.DECIMI: {
-        const { decimi } = this.letta ?? this.ora;
-        this.letta = null;
-        return decimi;
+  read(register: number): number {
+    switch (register) {
+      case CIA.PRA: return this.readPort(0);
+      case CIA.PRB: return this.readPort(1);
+      case CIA.TALO: return this.ta.counter & 0xff;
+      case CIA.TAHI: return this.ta.counter >> 8;
+      case CIA.TBLO: return this.tb.counter & 0xff;
+      case CIA.TBHI: return this.tb.counter >> 8;
+      case CIA.TENTHS: {
+        const { tenths } = this.latched ?? this.time;
+        this.latched = null;
+        return tenths;
       }
-      case CIA.SECONDI: return (this.letta ?? this.ora).secondi;
-      case CIA.MINUTI: return (this.letta ?? this.ora).minuti;
-      // Leggere le ore congela la lettura fino ai decimi.
-      case CIA.ORE: return (this.letta ??= { ...this.ora }).ore;
+      case CIA.SECONDS: return (this.latched ?? this.time).seconds;
+      case CIA.MINUTES: return (this.latched ?? this.time).minutes;
+      // Reading the hours freezes the reading until the tenths are read.
+      case CIA.HOURS: return (this.latched ??= { ...this.time }).hours;
       case CIA.SDR: return this.sdr;
       case CIA.ICR: {
-        const valore = this.flag;
-        this.flag = this.ritardo = 0;
+        const value = this.flag;
+        this.flag = this.delay = 0;
         this.irq = false;
-        return valore;
+        return value;
       }
       case CIA.CRA: return this.ta.cr;
       case CIA.CRB: return this.tb.cr;
-      default: return this.porte[registro];
+      default: return this.ports[register];
     }
   }
 
-  scrivi(registro: number, valore: number): void {
-    switch (registro) {
-      case CIA.TALO: this.ta.scriviBasso(valore); return;
-      case CIA.TAHI: this.ta.scriviAlto(valore); return;
-      case CIA.TBLO: this.tb.scriviBasso(valore); return;
-      case CIA.TBHI: this.tb.scriviAlto(valore); return;
-      case CIA.DECIMI: this.regola().decimi = valore; this.orologioFermo &&= this.regolaSveglia; return;
-      case CIA.SECONDI: this.regola().secondi = valore; return;
-      case CIA.MINUTI: this.regola().minuti = valore; return;
-      case CIA.ORE: this.regola().ore = valore; this.orologioFermo ||= !this.regolaSveglia; return;
+  write(register: number, value: number): void {
+    switch (register) {
+      case CIA.TALO: this.ta.writeLow(value); return;
+      case CIA.TAHI: this.ta.writeHigh(value); return;
+      case CIA.TBLO: this.tb.writeLow(value); return;
+      case CIA.TBHI: this.tb.writeHigh(value); return;
+      case CIA.TENTHS: this.target().tenths = value; this.clockStopped &&= this.settingAlarm; return;
+      case CIA.SECONDS: this.target().seconds = value; return;
+      case CIA.MINUTES: this.target().minutes = value; return;
+      case CIA.HOURS: this.target().hours = value; this.clockStopped ||= !this.settingAlarm; return;
       case CIA.SDR:
-        this.sdr = valore;
-        if (this.ta.cr & CRA_SERIALE && !this.bitDaInviare) {
-          this.bitDaInviare = 8;
-          this.fronte = false;
+        this.sdr = value;
+        if (this.ta.cr & CRA_SERIAL && !this.bitsToSend) {
+          this.bitsToSend = 8;
+          this.edge = false;
         }
         return;
       case CIA.ICR:
-        if (valore & 0x80) this.maschera |= valore & 0x1f;
-        else this.maschera &= ~(valore & 0x1f);
+        if (value & 0x80) this.mask |= value & 0x1f;
+        else this.mask &= ~(value & 0x1f);
         return;
-      case CIA.CRA: this.ta.controlla(valore, (valore & CRA_CNT) === 0); return;
-      case CIA.CRB: this.tb.controlla(valore, (valore & CRB_INGRESSO) === 0); return;
-      default: this.porte[registro] = valore;
+      case CIA.CRA: this.ta.setControl(value, (value & CRA_CNT) === 0); return;
+      case CIA.CRB: this.tb.setControl(value, (value & CRB_INPUT) === 0); return;
+      default: this.ports[register] = value;
     }
   }
 
-  // Il bit 7 di CRB sceglie se i registri dell'ora regolano la sveglia.
-  private get regolaSveglia(): boolean { return (this.tb.cr & CRB_SVEGLIA) !== 0; }
-  private regola(): Ora { return this.regolaSveglia ? this.sveglia : this.ora; }
+  // Bit 7 of CRB selects whether the time registers set the alarm.
+  private get settingAlarm(): boolean { return (this.tb.cr & CRB_ALARM) !== 0; }
+  private target(): TimeOfDay { return this.settingAlarm ? this.alarm : this.time; }
 }
 
-// Somma 1 a un numero BCD da 00 a 59.
-function piuUno(v: number): number {
-  const somma = (v & 0x0f) === 9 ? (v & 0xf0) + 0x10 : v + 1;
-  return somma >= 0x60 ? 0 : somma;
+// Adds 1 to a BCD number from 00 to 59.
+function bcdIncrement(v: number): number {
+  const sum = (v & 0x0f) === 9 ? (v & 0xf0) + 0x10 : v + 1;
+  return sum >= 0x60 ? 0 : sum;
 }
 
-// Le ore vanno da 1 a 12; il passaggio a 12 scambia AM e PM.
-function oraDopo(ore: number): number {
-  const h = ore & 0x1f;
-  const pm = ore & 0x80;
+// Hours go from 1 to 12; the step to 12 swaps AM and PM.
+function nextHour(hours: number): number {
+  const h = hours & 0x1f;
+  const pm = hours & 0x80;
   if (h === 0x12) return 1 | pm;
-  const dopo = (h & 0x0f) === 9 ? (h & 0xf0) + 0x10 : h + 1;
-  return dopo === 0x12 ? dopo | (pm ^ 0x80) : dopo | pm;
+  const after = (h & 0x0f) === 9 ? (h & 0xf0) + 0x10 : h + 1;
+  return after === 0x12 ? after | (pm ^ 0x80) : after | pm;
 }

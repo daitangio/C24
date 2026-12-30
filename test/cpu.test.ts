@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { prova, type Caso } from '../strumenti/prova-cpu.ts';
+import { runCase, type TestCase } from '../tools/check-cpu.ts';
 
-// Campione da SingleStepTests/65816 (MIT, Copyright Thomas Harte et al.).
-const file = new URL('./dati/65816.json.gz', import.meta.url);
-const campione: Record<string, Caso[]> = JSON.parse(gunzipSync(readFileSync(file)).toString());
+// Sample from SingleStepTests/65816 (MIT, Copyright Thomas Harte et al.).
+const file = new URL('./data/65816.json.gz', import.meta.url);
+const sample: Record<string, TestCase[]> = JSON.parse(gunzipSync(readFileSync(file)).toString());
 
-test('256 istruzioni nei due modi, con stato, memoria e cicli del bus', () => {
-  const istruzioni = Object.entries(campione);
-  assert.equal(istruzioni.length, 512);
-  for (const [nome, casi] of istruzioni) {
-    for (const caso of casi) assert.equal(prova(caso, parseInt(nome, 16)), null, caso.name);
+test('256 instructions in both modes, with state, memory and bus cycles', () => {
+  const opcodes = Object.entries(sample);
+  assert.equal(opcodes.length, 512);
+  for (const [name, cases] of opcodes) {
+    for (const testCase of cases) assert.equal(runCase(testCase, parseInt(name, 16)), null, testCase.name);
   }
 });

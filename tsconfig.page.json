@@ -1,0 +1,14 @@
+{
+  // Compiles for the browser only the files used by the page.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [],
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "src",
+    "outDir": "dist/js"
+  },
+  "include": [],
+  "files": ["src/page/main.ts"]
+}

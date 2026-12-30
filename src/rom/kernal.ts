@@ -1,37 +1,36 @@
-// La parte pubblica del Kernal: jump table, vettori e uso della memoria.
+// The public part of the Kernal: jump table, vectors and memory usage.
 //
-// Da qui nascono sia le costanti dell'assembly (rom/dati/kernal.inc) sia quelle
-// usate dai test. Una voce nuova si aggiunge in fondo, così le altre non
-// cambiano indirizzo.
+// Both the assembly constants (rom/data/kernal.inc) and those used by the tests come from
+// here. A new entry is added at the end, so that the others do not change address.
 
-// Voci da 4 byte da $00:FE00, da chiamare con JSL.
+// Entries of 4 bytes from $00:FE00, to be called with JSL.
 export const JUMP_TABLE = 0xfe00;
-export const VOCI = [
+export const ENTRIES = [
   'CINT', 'IOINIT', 'RESTOR', 'CHROUT', 'CHRIN', 'GETIN', 'STOP', 'STROUT',
   'PLOT', 'CURSOR', 'COLOR', 'RDTIM', 'SETTIM', 'SETLFS', 'SETNAM', 'SETMSG',
   'READST', 'OPEN', 'CLOSE', 'CHKIN', 'CHKOUT', 'CLRCHN', 'CLALL', 'LOAD', 'SAVE',
 ] as const;
-export type Voce = typeof VOCI[number];
-export const indirizzoVoce = (voce: Voce): number => JUMP_TABLE + VOCI.indexOf(voce) * 4;
+export type Entry = typeof ENTRIES[number];
+export const entryAddress = (entry: Entry): number => JUMP_TABLE + ENTRIES.indexOf(entry) * 4;
 
-// Vettori in RAM da 3 byte. I primi tre servono gli interrupt, gli altri
-// permettono di sostituire una routine del Kernal o, da ERROR in poi, del BASIC.
-export const VETTORI = 0x0300;
-export const NOMI_VETTORI = [
+// Vectors in RAM of 3 bytes. The first three serve the interrupts, the others allow
+// replacing a routine of the Kernal or, from ERROR on, of BASIC.
+export const VECTORS = 0x0300;
+export const VECTOR_NAMES = [
   'IRQ', 'NMI', 'BRK', 'CHROUT', 'CHRIN', 'GETIN', 'STOP',
   'ERROR', 'MAIN', 'CRUNCH', 'LIST', 'GONE', 'EVAL', 'USR',
 ] as const;
-export const indirizzoVettore = (nome: typeof NOMI_VETTORI[number]): number => VETTORI + NOMI_VETTORI.indexOf(nome) * 3;
+export const vectorAddress = (name: typeof VECTOR_NAMES[number]): number => VECTORS + VECTOR_NAMES.indexOf(name) * 3;
 
-// Tabella delle parole aggiunte da una cartuccia (3 byte, zero se non c'è).
-export const TABELLA_ESTENSIONI = VETTORI + NOMI_VETTORI.length * 3;
+// Table of the keywords added by a cartridge (3 bytes, zero if there is none).
+export const EXTENSION_TABLE = VECTORS + VECTOR_NAMES.length * 3;
 
-// Un byte che chiunque può leggere: il bit 7 vale 1 mentre RUN/STOP è premuto.
-export const TASTO_STOP = 0x0200;
-// Dispositivi in cui scrive CHROUT e da cui leggono CHRIN e GETIN: 1 è il nastro. Con 0,
-// come all'accensione, sono lo schermo e la tastiera.
-export const DISPOSITIVO_USCITA = 0x0202;
-export const DISPOSITIVO_INGRESSO = 0x0204;
+// A byte anyone can read: bit 7 is 1 while RUN/STOP is pressed.
+export const STOP_KEY = 0x0200;
+// Devices CHROUT writes to and CHRIN and GETIN read from: 1 is the tape. With 0, as at
+// power-on, they are the screen and the keyboard.
+export const OUTPUT_DEVICE = 0x0202;
+export const INPUT_DEVICE = 0x0204;
 
-// Finestra video nel banco $01.
-export const FINESTRA = { BANCO: 0x01, MAPPA: 0x0000, CARATTERI: 0x1000, SPRITE: 0x3000, IMMAGINI: 0x3400 } as const;
+// Video window in bank $01.
+export const WINDOW = { BANK: 0x01, MAP: 0x0000, CHARACTERS: 0x1000, SPRITE: 0x3000, IMAGES: 0x3400 } as const;

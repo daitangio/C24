@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>C24 Emulator</title>
+<meta name="viewport" content="width=device-width">
+<meta name="description" content="Emulator of the C24, an imaginary computer from 1988. With BASIC 2.5, sound, joysticks and tape recorder.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Michroma&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>C24</h1>
+  <p>Emulator, with BASIC, sound, joysticks and tape</p>
+</header>
+
+<main>
+  <div class="monitor">
+    <div class="glass">
+      <canvas id="screen" width="640" height="200" role="img" aria-label="C24 screen"></canvas>
+      <textarea id="key-input" aria-label="C24 keyboard: type here" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="enter"></textarea>
+    </div>
+    <canvas id="meter" role="img" aria-label="Memory accesses used in each visible line"></canvas>
+  </div>
+
+  <div class="controller" id="controller" hidden>
+    <div class="stick" id="stick" role="application" tabindex="0"><span></span></div>
+    <div class="fires">
+      <button id="fire" type="button"></button>
+      <button id="fire-y" type="button" aria-label="Button of paddle Y">Y</button>
+    </div>
+  </div>
+
+  <div class="special-keys" id="special-keys" role="group" aria-label="C24 special keys"></div>
+
+  <section class="ports" id="ports" aria-labelledby="ports-title">
+    <h2 id="ports-title">Joysticks and paddles</h2>
+    <div class="choices">
+      <div role="group" aria-label="What to connect" id="controller-kind"></div>
+      <div role="group" aria-label="To which port" id="controller-port"></div>
+    </div>
+    <p id="reading"></p>
+  </section>
+
+  <section class="recorder" id="recorder" aria-labelledby="tape-title">
+    <div class="door">
+      <h2 id="tape-title">Tape recorder</h2>
+      <b id="counter">0:00</b>
+    </div>
+    <div class="tape-keys" id="tape-keys" role="group" aria-label="Recorder keys"></div>
+    <p id="tape-status" role="status"></p>
+    <p id="contents-title"></p>
+    <div class="contents" id="contents" role="group" aria-labelledby="contents-title"></div>
+    <div class="controls">
+      <button id="open" type="button">Open a file</button>
+      <button id="download" type="button">Download the tape</button>
+      <button id="blank" type="button">Blank tape</button>
+      <button id="examples" type="button">Example tape</button>
+      <button id="put-back" type="button" hidden>Put the previous one back</button>
+      <label><input id="fast-tape" type="checkbox" checked> Speed up while the tape is moving</label>
+    </div>
+    <input id="tape-file" type="file" hidden>
+  </section>
+
+  <div class="scenes" role="group" aria-label="Scene" id="scenes"></div>
+  <p id="description"></p>
+
+  <dl>
+    <div><dt>Busiest line</dt><dd><b id="peak">0</b> accesses out of 182</dd></div>
+    <div><dt>Sprites on the same line</dt><dd><b id="on-line">0</b> out of 32</dd></div>
+    <div><dt>Skipped sprites</dt><dd><b id="skipped">0</b> on the worst line</dd></div>
+    <div><dt>CPU at work</dt><dd><b id="cpu">0%</b> <span id="cpu-note">of the time</span></dd></div>
+  </dl>
+
+  <div class="controls">
+    <button id="pause" type="button">Pause</button>
+    <button id="step" type="button">Step one frame</button>
+    <button id="sprite" type="button" aria-pressed="true">Sprites</button>
+    <button id="pal" type="button" aria-pressed="false">PAL at 50 Hz</button>
+    <button id="sound" type="button" aria-pressed="true">Sound</button>
+    <button id="mono" type="button" aria-pressed="false">Mono</button>
+  </div>
+
+  <section>
+    <h2>Typing on the C24</h2>
+    <p>Tap or click the screen, then type with your keyboard. The arrows, Home, Ins and Del do the same thing, Esc is RUN/STOP. The buttons below the screen are for those typing on a phone. As in the C64, letters are uppercase and SHIFT gives lowercase ones. CTRL and C= apply to the next key: for example, CTRL and then 3 writes in red. You can also paste a whole program.</p>
+  </section>
+
+  <section>
+    <h2>BASIC 2.5</h2>
+    <p>It is the BASIC V2 of the C64 with ten more keywords. V2 programs that do not use PEEK, POKE and SYS usually work as they are.</p>
+    <dl class="keywords">
+      <div><dt>DO, LOOP, WHILE, UNTIL, EXIT</dt><dd>loops with the condition at the start or at the end</dd></div>
+      <div><dt>ELSE</dt><dd>after IF and THEN, on the same line</dd></div>
+      <div><dt>BEGIN, BEND</dt><dd>a block of several lines after THEN or ELSE</dd></div>
+      <div><dt>$D020, HEX$(n)</dt><dd>hexadecimal numbers, up to $FFFFFF</dd></div>
+      <div><dt>RENUMBER</dt><dd>renumbers the program and its jumps</dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>Sound</h2>
+    <p>The C24 has two SID 8580 chips, six voices in all. SID 1 is at $D400, as in the C64, and plays on the left; SID 2 is at $D420 and plays on the right. From BASIC they are controlled with POKE. C64 programs use only the first one: with Mono they are heard on both sides.</p>
+    <p>Browsers start sound only after the first tap on the page.</p>
+  </section>
+
+  <section>
+    <h2>Playing</h2>
+    <p>Connect a joystick or a pair of paddles: the stick and the buttons appear below the screen. Use them with a finger, with the mouse or with the arrows and space. To type, tap the screen; to go back to playing, tap the stick. A gamepad works too; a second one goes to the other port.</p>
+    <p>The two ports are like those of the C64, but they are read from CIA 2 and do not disturb the keyboard. A closed contact clears its bit.</p>
+    <table>
+      <thead><tr><th></th><th>Port 1</th><th>Port 2</th></tr></thead>
+      <tbody>
+        <tr><th>Joystick</th><td>PEEK($DD01)</td><td>PEEK($DD00)</td></tr>
+        <tr><th>Up, down</th><td>1, 2</td><td>8, 16</td></tr>
+        <tr><th>Left, right</th><td>4, 8</td><td>32, 64</td></tr>
+        <tr><th>Fire</th><td>16</td><td>128</td></tr>
+        <tr><th>Paddle X, Y</th><td>PEEK($D419), PEEK($D41A)</td><td>PEEK($D439), PEEK($D43A)</td></tr>
+      </tbody>
+    </table>
+    <p>A paddle reads from 0 to 255, and 255 when it is not connected. The paddle buttons use the left line for X and the right line for Y.</p>
+  </section>
+
+  <section>
+    <h2>Saving and loading</h2>
+    <p>Type SAVE "NAME", then press Rec when the C24 asks for it. To load, rewind, type LOAD and press Play. The recorder keys move the tape only if the motor is on, as in the C64. The tape stays in this browser even when you close the page.</p>
+    <p>With Open a file you can insert a C64 tape (.tap), a program (.prg) or a listing. Download the tape prepares a ZIP with the tape and its programs.</p>
+  </section>
+
+  <section>
+    <h2>How to read the access bar</h2>
+    <p>The bar runs alongside the lines of the screen and shows how the chip spends the 182 RAM accesses of each one. On a phone it is rotated: the lines go from left to right. Where it reaches the end there is no room for more sprites.</p>
+    <ul class="usage">
+      <li class="refresh"><b>5</b> DRAM refresh</li>
+      <li class="map"><b>5</b> next text row</li>
+      <li class="characters"><b>80</b> characters</li>
+      <li class="sprite"><b>up to 92</b> sprites</li>
+    </ul>
+    <p>The first five scenes use the whole computer: the emulated 65C816 CPU runs the ROM. The others are tests of the video chip written in TypeScript, without a CPU. <a href="https://github.com/daitangio/C24">Code and specification on GitHub</a></p>
+  </section>
+</main>
+<script type="module" src="js/page/main.js"></script>
+</body>
+</html>

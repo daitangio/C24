@@ -1,23 +1,23 @@
-// SID 8580: tre voci, filtro e uscita audio.
+// SID 8580: three voices, filter and audio output.
 //
-// Traduzione in TypeScript di src/sid.c del progetto ChronoCoders/C64, con
-// licenza MIT (vedi LICENZA-ChronoCoders-C64.txt in questa cartella).
+// TypeScript translation of src/sid.c from the ChronoCoders/C64 project, under the
+// MIT license (see LICENSE-ChronoCoders-C64.txt in this folder).
 //   https://github.com/ChronoCoders/C64, commit 14b5d5c0ae8adcf3217bae5da6245edf31035eb1
-// Quel codice emula il 6581. Per l'8580 vengono da jsSID 0.9.1 di Mihaly Horvath
-// (Hermit), vedi LICENZA-jsSID.txt: forme d'onda combinate, risonanza, segni delle
-// uscite del filtro, polarità dell'onda quadra e periodi misurati dell'inviluppo.
+// That code emulates the 6581. For the 8580, these come from jsSID 0.9.1 by Mihaly Horvath
+// (Hermit), see LICENSE-jsSID.txt: combined waveforms, resonance, signs of the filter
+// outputs, polarity of the pulse wave and measured periods of the envelope.
 //
-// La parte digitale va un ciclo per volta. Il filtro è lineare: la frequenza di taglio
-// va da 30 Hz a 12 kHz, come nella scheda tecnica, e l'8580 la segue bene. Mancano la
-// distorsione, l'ingresso esterno e il debole suono che dà scrivere nel volume.
+// The digital part runs one cycle at a time. The filter is linear: the cutoff frequency
+// goes from 30 Hz to 12 kHz, as in the data sheet, and the 8580 follows it well. Distortion,
+// the external input and the faint sound made by writing to the volume are missing.
 
-import { creaFir, FASI, PRESE } from './ricampiona.ts';
+import { createFir, PHASES, TAPS } from './resample.ts';
 
-// Registri di una voce e registri comuni.
+// Registers of a voice and common registers.
 export const SID = {
-  FREQ: 0, FREQ_ALTA: 1, IMPULSO: 2, IMPULSO_ALTO: 3, CONTROLLO: 4, ATTACCO_CADUTA: 5, SOSTEGNO_RILASCIO: 6,
-  VOCE: 7, // distanza tra due voci
-  TAGLIO: 0x15, TAGLIO_ALTO: 0x16, RISONANZA: 0x17, VOLUME: 0x18,
+  FREQ: 0, FREQ_HIGH: 1, PULSE: 2, PULSE_HIGH: 3, CONTROL: 4, ATTACK_DECAY: 5, SUSTAIN_RELEASE: 6,
+  VOICE: 7, // distance between two voices
+  CUTOFF: 0x15, CUTOFF_HIGH: 0x16, RESONANCE: 0x17, VOLUME: 0x18,
   POT_X: 0x19, POT_Y: 0x1a, OSC3: 0x1b, ENV3: 0x1c,
 } as const;
 
@@ -25,384 +25,384 @@ export const GATE = 0x01;
 export const SYNC = 0x02;
 export const RING = 0x04;
 export const TEST = 0x08;
-export const TRIANGOLO = 0x10;
-export const SEGA = 0x20;
-export const QUADRA = 0x40;
-export const RUMORE = 0x80;
+export const TRIANGLE = 0x10;
+export const SAWTOOTH = 0x20;
+export const SQUARE = 0x40;
+export const NOISE = 0x80;
 
-const BASSO = 0x10; // uscite del filtro, nel registro del volume
-const BANDA = 0x20;
-const ALTO = 0x40;
-const SENZA_VOCE_3 = 0x80;
+const LOW_PASS = 0x10; // filter outputs, in the volume register
+const BAND_PASS = 0x20;
+const HIGH_PASS = 0x40;
+const MUTE_VOICE_3 = 0x80;
 
-const TAGLIO_MINIMO = 30;
-const TAGLIO_MASSIMO = 12_000;
+const MIN_CUTOFF = 30;
+const MAX_CUTOFF = 12_000;
 
-const FASE = 0xffffff;
+const PHASE_MASK = 0xffffff;
 const MSB = 0x800000;
 const BIT19 = 0x080000;
 
-// Rumore: registro a scorrimento da 23 bit. I bit di uscita sono quelli misurati da
-// Asger Alstrup Nielsen; il primo valore letto è $FE.
-const SEME = 0x7ffff8;
-const USCITE_RUMORE = [2, 4, 7, 11, 13, 16, 20, 22];
+// Noise: 23-bit shift register. The output bits are those measured by Asger Alstrup
+// Nielsen; the first value read is $FE.
+const SEED = 0x7ffff8;
+const NOISE_OUTPUTS = [2, 4, 7, 11, 13, 16, 20, 22];
 
-// Inviluppo: cicli tra due passi per ognuno dei 16 valori, e quanti passi servono per
-// scendere di un livello. La discesa rallenta verso il basso, come un'esponenziale.
-export const PERIODI = [9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907, 11720, 19532, 31251];
-const PASSI = Uint8Array.from({ length: 256 }, (_, livello) => {
-  if (livello === 0 || livello > 93) return 1;
-  return livello > 54 ? 2 : livello > 26 ? 4 : livello > 14 ? 8 : livello > 6 ? 16 : 30;
+// Envelope: cycles between two steps for each of the 16 values, and how many steps it takes
+// to go down one level. The fall slows down towards the bottom, like an exponential.
+export const PERIODS = [9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907, 11720, 19532, 31251];
+const STEPS = Uint8Array.from({ length: 256 }, (_, level) => {
+  if (level === 0 || level > 93) return 1;
+  return level > 54 ? 2 : level > 26 ? 4 : level > 14 ? 8 : level > 6 ? 16 : 30;
 });
-const CONTATORE = 0x7fff;
+const COUNTER_MASK = 0x7fff;
 
-const ATTACCO = 0;
-const CADUTA = 1;
-const RILASCIO = 2;
+const ATTACK = 0;
+const DECAY = 1;
+const RELEASE = 2;
 
-// Con più forme d'onda insieme i bit vicini si influenzano: ognuno vale 1 se la somma
-// pesata degli altri supera una soglia.
-function ondaCombinata(peso: number, distanza: number, soglia: number): Uint16Array {
+// With several waveforms together, neighboring bits influence each other: each one is 1 if
+// the weighted sum of the others exceeds a threshold.
+function combinedWave(weight: number, distance: number, threshold: number): Uint16Array {
   return Uint16Array.from({ length: 4096 }, (_, i) => {
-    let valore = 0;
+    let value = 0;
     for (let j = 0; j < 12; j++) {
-      let livello = 0;
-      for (let k = 0; k < 12; k++) livello += (peso / distanza ** Math.abs(k - j)) * (((i >> k) & 1) - 0.5);
-      if (livello >= soglia) valore += 2 ** j;
+      let level = 0;
+      for (let k = 0; k < 12; k++) level += (weight / distance ** Math.abs(k - j)) * (((i >> k) & 1) - 0.5);
+      if (level >= threshold) value += 2 ** j;
     }
-    return valore * 0.75;
+    return value * 0.75;
   });
 }
-const TRIANGOLO_SEGA = ondaCombinata(0.8, 2.4, 0.64);
-const QUADRA_SEGA = ondaCombinata(1.4, 1.9, 0.68); // anche quadra e triangolo
-const TUTTE = ondaCombinata(0.8, 2.5, 0.64);
+const TRIANGLE_SAW = combinedWave(0.8, 2.4, 0.64);
+const SQUARE_SAW = combinedWave(1.4, 1.9, 0.68); // also square and triangle
+const ALL_WAVES = combinedWave(0.8, 2.5, 0.64);
 
-export class Voce {
-  // Registri
-  frequenza = 0;
-  impulso = 0;
-  controllo = 0;
-  attacco = 0;
-  caduta = 0;
-  sostegno = 0;
-  rilascio = 0;
-  // Oscillatore. La sorgente di SYNC e RING è la voce precedente.
-  fase = 0;
-  sorgente: Voce = this;
-  rumore = SEME;
+export class Voice {
+  // Registers
+  frequency = 0;
+  pulse = 0;
+  control = 0;
+  attack = 0;
+  decay = 0;
+  sustain = 0;
+  release = 0;
+  // Oscillator. The source of SYNC and RING is the previous voice.
+  phase = 0;
+  source: Voice = this;
+  noise = SEED;
   private bit19 = 0;
-  private tenuto = 0; // senza forma d'onda l'uscita resta all'ultimo valore
-  // Inviluppo
-  livello = 0;
-  contatore = 0;
-  private passi = 0;
-  private stato = RILASCIO;
-  private periodo = PERIODI[0];
+  private held = 0; // without a waveform the output stays at the last value
+  // Envelope
+  level = 0;
+  counter = 0;
+  private steps = 0;
+  private state = RELEASE;
+  private period = PERIODS[0];
 
-  // Ferma: l'inviluppo è a zero e ci resta, quindi si possono saltare molti cicli insieme.
-  // Il rumore combinato no: ogni suo passo dipende dalla fase di quel momento.
-  get ferma(): boolean {
-    const { controllo } = this;
-    return this.livello === 0 && this.stato !== ATTACCO && !(controllo & RUMORE && controllo & 0x70);
+  // Idle: the envelope is at zero and stays there, so many cycles can be skipped at once.
+  // Not with combined noise: each of its steps depends on the phase at that moment.
+  get stop(): boolean {
+    const { control } = this;
+    return this.level === 0 && this.state !== ATTACK && !(control & NOISE && control & 0x70);
   }
 
-  scrivi(registro: number, valore: number): void {
-    switch (registro) {
-      case SID.FREQ: this.frequenza = (this.frequenza & 0xff00) | valore; break;
-      case SID.FREQ_ALTA: this.frequenza = (this.frequenza & 0xff) | (valore << 8); break;
-      case SID.IMPULSO: this.impulso = (this.impulso & 0xf00) | valore; break;
-      case SID.IMPULSO_ALTO: this.impulso = (this.impulso & 0xff) | ((valore & 0xf) << 8); break;
-      case SID.CONTROLLO: this.controlla(valore); break;
-      case SID.ATTACCO_CADUTA: this.attacco = valore >> 4; this.caduta = valore & 0xf; break;
-      default: this.sostegno = (valore >> 4) * 17; this.rilascio = valore & 0xf;
+  write(register: number, value: number): void {
+    switch (register) {
+      case SID.FREQ: this.frequency = (this.frequency & 0xff00) | value; break;
+      case SID.FREQ_HIGH: this.frequency = (this.frequency & 0xff) | (value << 8); break;
+      case SID.PULSE: this.pulse = (this.pulse & 0xf00) | value; break;
+      case SID.PULSE_HIGH: this.pulse = (this.pulse & 0xff) | ((value & 0xf) << 8); break;
+      case SID.CONTROL: this.setControl(value); break;
+      case SID.ATTACK_DECAY: this.attack = value >> 4; this.decay = value & 0xf; break;
+      default: this.sustain = (value >> 4) * 17; this.release = value & 0xf;
     }
-    this.scegliPeriodo();
+    this.choosePeriod();
   }
 
-  private controlla(valore: number): void {
-    const prima = this.controllo;
-    if (prima & 0xf0 && !(valore & 0xf0)) this.tenuto = this.uscita();
-    this.controllo = valore;
-    if (~prima & valore & GATE) this.stato = ATTACCO;
-    else if (prima & ~valore & GATE) this.stato = RILASCIO;
-    if (valore & TEST) {
-      this.fase = 0;
+  private setControl(value: number): void {
+    const before = this.control;
+    if (before & 0xf0 && !(value & 0xf0)) this.held = this.output();
+    this.control = value;
+    if (~before & value & GATE) this.state = ATTACK;
+    else if (before & ~value & GATE) this.state = RELEASE;
+    if (value & TEST) {
+      this.phase = 0;
       this.bit19 = 0;
-      this.rumore = SEME;
+      this.noise = SEED;
     }
   }
 
-  // Il contatore non riparte quando il periodo cambia: se lo ha già superato fa tutto il
-  // giro. È il ritardo dell'inviluppo che si sente anche nel chip vero.
-  private scegliPeriodo(): void {
-    this.periodo = PERIODI[this.stato === ATTACCO ? this.attacco : this.stato === CADUTA ? this.caduta : this.rilascio];
+  // The counter does not restart when the period changes: if it is already past it, it goes
+  // all the way around. This is the envelope delay that can be heard in the real chip too.
+  private choosePeriod(): void {
+    this.period = PERIODS[this.state === ATTACK ? this.attack : this.state === DECAY ? this.decay : this.release];
   }
 
-  // Un ciclo dell'oscillatore. Restituisce true se il bit più alto passa a 1.
-  oscilla(): boolean {
-    if (this.controllo & TEST) return false;
-    const prima = this.fase;
-    this.fase = (prima + this.frequenza) & FASE;
-    return (~prima & this.fase & MSB) !== 0;
+  // One oscillator cycle. Returns true if the highest bit goes to 1.
+  oscillate(): boolean {
+    if (this.control & TEST) return false;
+    const before = this.phase;
+    this.phase = (before + this.frequency) & PHASE_MASK;
+    return (~before & this.phase & MSB) !== 0;
   }
 
-  // Il resto del ciclo, dopo l'eventuale SYNC.
-  completa(): void {
-    const bit19 = this.fase & BIT19;
+  // The rest of the cycle, after a possible SYNC.
+  complete(): void {
+    const bit19 = this.phase & BIT19;
     if (bit19 !== this.bit19) {
       this.bit19 = bit19;
-      if (bit19) this.scorri();
+      if (bit19) this.shiftNoise();
     }
-    this.contatore = (this.contatore + 1) & CONTATORE;
-    if (this.contatore === this.periodo) this.passo();
+    this.counter = (this.counter + 1) & COUNTER_MASK;
+    if (this.counter === this.period) this.step();
   }
 
-  private scorri(): void {
-    const { rumore, controllo } = this;
-    let nuovo = ((rumore << 1) | (((rumore >> 22) ^ (rumore >> 17)) & 1)) & 0x7fffff;
-    // Insieme a un'altra forma d'onda il rumore perde bit, finché TEST non lo ripristina.
-    if (controllo & RUMORE && controllo & 0x70) {
-      const altra = this.onda(controllo & 0x70);
-      USCITE_RUMORE.forEach((bit, j) => { if (!((altra >> (4 + j)) & 1)) nuovo &= ~(1 << bit); });
+  private shiftNoise(): void {
+    const { noise, control } = this;
+    let next = ((noise << 1) | (((noise >> 22) ^ (noise >> 17)) & 1)) & 0x7fffff;
+    // Together with another waveform the noise loses bits, until TEST restores it.
+    if (control & NOISE && control & 0x70) {
+      const other = this.wave(control & 0x70);
+      NOISE_OUTPUTS.forEach((bit, j) => { if (!((other >> (4 + j)) & 1)) next &= ~(1 << bit); });
     }
-    this.rumore = nuovo;
+    this.noise = next;
   }
 
-  private passo(): void {
-    this.contatore = 0;
-    if (this.stato === ATTACCO) {
-      if (this.livello < 255) this.livello++;
-      if (this.livello === 255) {
-        this.stato = CADUTA;
-        this.passi = 0;
-        this.scegliPeriodo();
+  private step(): void {
+    this.counter = 0;
+    if (this.state === ATTACK) {
+      if (this.level < 255) this.level++;
+      if (this.level === 255) {
+        this.state = DECAY;
+        this.steps = 0;
+        this.choosePeriod();
       }
       return;
     }
-    if (++this.passi < PASSI[this.livello]) return;
-    this.passi = 0;
-    // Se il sostegno sale sopra il livello, il livello scende comunque fino a zero.
-    if (this.livello !== 0 && !(this.stato === CADUTA && this.livello === this.sostegno)) this.livello--;
+    if (++this.steps < STEPS[this.level]) return;
+    this.steps = 0;
+    // If the sustain rises above the level, the level still falls all the way to zero.
+    if (this.level !== 0 && !(this.state === DECAY && this.level === this.sustain)) this.level--;
   }
 
-  // Molti cicli insieme, per una voce ferma e senza SYNC.
-  salta(cicli: number): void {
-    if (!(this.controllo & TEST) && this.frequenza) {
-      // Il bit 19 sale una volta ogni 2^20 di fase.
-      const fine = this.fase + this.frequenza * cicli;
-      const salite = Math.floor((fine + BIT19) / 0x100000) - Math.floor((this.fase + BIT19) / 0x100000);
-      for (let i = 0; i < salite; i++) this.scorri();
-      this.fase = fine % 0x1000000;
-      this.bit19 = this.fase & BIT19;
+  // Many cycles at once, for an idle voice without SYNC.
+  skip(cycles: number): void {
+    if (!(this.control & TEST) && this.frequency) {
+      // Bit 19 rises once every 2^20 of phase.
+      const end = this.phase + this.frequency * cycles;
+      const rises = Math.floor((end + BIT19) / 0x100000) - Math.floor((this.phase + BIT19) / 0x100000);
+      for (let i = 0; i < rises; i++) this.shiftNoise();
+      this.phase = end % 0x1000000;
+      this.bit19 = this.phase & BIT19;
     }
-    const manca = ((this.periodo - this.contatore - 1) & CONTATORE) + 1;
-    this.contatore = cicli < manca ? this.contatore + cicli & CONTATORE : (cicli - manca) % this.periodo;
-    if (cicli >= manca) this.passi = 0;
+    const remaining = ((this.period - this.counter - 1) & COUNTER_MASK) + 1;
+    this.counter = cycles < remaining ? this.counter + cycles & COUNTER_MASK : (cycles - remaining) % this.period;
+    if (cycles >= remaining) this.steps = 0;
   }
 
-  // Uscita a 12 bit.
-  uscita(): number {
-    const forme = this.controllo & 0xf0;
-    if (forme === 0) return this.tenuto;
-    if (!(forme & RUMORE)) return this.onda(forme);
-    let rumore = 0;
-    for (let j = 0; j < 8; j++) rumore |= ((this.rumore >> USCITE_RUMORE[j]) & 1) << (4 + j);
-    return forme === RUMORE ? rumore : rumore & this.onda(forme & 0x70);
+  // 12-bit output.
+  output(): number {
+    const waveforms = this.control & 0xf0;
+    if (waveforms === 0) return this.held;
+    if (!(waveforms & NOISE)) return this.wave(waveforms);
+    let noise = 0;
+    for (let j = 0; j < 8; j++) noise |= ((this.noise >> NOISE_OUTPUTS[j]) & 1) << (4 + j);
+    return waveforms === NOISE ? noise : noise & this.wave(waveforms & 0x70);
   }
 
-  private onda(forme: number): number {
-    const { fase } = this;
-    const alta = fase >> 12;
-    if (forme === SEGA) return alta;
-    if (forme & QUADRA && alta < this.impulso && !(this.controllo & TEST)) return 0;
-    if (forme === QUADRA) return 0xfff;
-    if (forme === (TRIANGOLO | SEGA)) return TRIANGOLO_SEGA[alta];
-    if (forme === (QUADRA | SEGA)) return QUADRA_SEGA[alta];
-    if (forme === (TRIANGOLO | SEGA | QUADRA)) return TUTTE[alta];
-    // RING: il bit più alto della sorgente inverte il triangolo.
-    const segno = this.controllo & RING ? fase ^ this.sorgente.fase : fase;
-    const triangolo = ((segno & MSB ? ~fase : fase) >> 11) & 0xfff;
-    return forme === TRIANGOLO ? triangolo : QUADRA_SEGA[triangolo];
+  private wave(waveforms: number): number {
+    const { phase } = this;
+    const high = phase >> 12;
+    if (waveforms === SAWTOOTH) return high;
+    if (waveforms & SQUARE && high < this.pulse && !(this.control & TEST)) return 0;
+    if (waveforms === SQUARE) return 0xfff;
+    if (waveforms === (TRIANGLE | SAWTOOTH)) return TRIANGLE_SAW[high];
+    if (waveforms === (SQUARE | SAWTOOTH)) return SQUARE_SAW[high];
+    if (waveforms === (TRIANGLE | SAWTOOTH | SQUARE)) return ALL_WAVES[high];
+    // RING: the highest bit of the source inverts the triangle.
+    const sign = this.control & RING ? phase ^ this.source.phase : phase;
+    const triangle = ((sign & MSB ? ~phase : phase) >> 11) & 0xfff;
+    return waveforms === TRIANGLE ? triangle : SQUARE_SAW[triangle];
   }
 }
 
-// Tre voci al massimo, a volume pieno e senza filtro, arrivano a circa 0,7.
-const SCALA = 1 / 2 ** 25;
-// Il segnale al clock del SID si media a gruppi di 4 cicli, poi il FIR dà i campioni.
-const GRUPPO = 4;
-const STORIA = 128;
-const SILENZIO = 1e-6;
+// Three voices at maximum, at full volume and without filter, reach about 0.7.
+const SCALE = 1 / 2 ** 25;
+// The signal at the SID clock is averaged in groups of 4 cycles, then the FIR gives the samples.
+const GROUP = 4;
+const HISTORY = 128;
+const SILENCE = 1e-6;
 
 export class Sid {
-  readonly voci: readonly [Voce, Voce, Voce] = [new Voce(), new Voce(), new Voce()];
-  // Posizione dei paddle, da 0 a 255. Senza paddle si legge 255.
+  readonly voices: readonly [Voice, Voice, Voice] = [new Voice(), new Voice(), new Voice()];
+  // Position of the paddles, from 0 to 255. Without paddles it reads 255.
   readonly paddle: [x: number, y: number] = [255, 255];
-  // Campioni pronti, da -1 a 1. Chi li usa azzera "pronti".
-  readonly campioni = new Float32Array(1 << 14);
-  pronti = 0;
+  // Ready samples, from -1 to 1. Whoever uses them resets "ready".
+  readonly samples = new Float32Array(1 << 14);
+  ready = 0;
 
-  private readonly frequenza: number;
-  // Filtro
-  private taglio = 0;
-  private codiceTaglio = 0;
-  private smorzamento = 0;
-  private instrada = 0;
+  private readonly frequency: number;
+  // Filter
+  private cutoff = 0;
+  private cutoffCode = 0;
+  private damping = 0;
+  private routing = 0;
   private volume = 0;
-  private uscite = 0;
-  private basso = 0;
-  private banda = 0;
-  // Uscita audio, spenta finché passo vale 0: gruppi di cicli per ogni campione.
-  private passo = 0;
-  private attesa = 0;
-  private somma = 0;
-  private sommati = 0;
-  private readonly storia = new Float32Array(STORIA);
-  private posto = 0;
-  private muti = 0; // gruppi muti di seguito
-  private avanzo = 0; // cicli muti che non fanno ancora un gruppo
-  private continua = 0;
+  private outputs = 0;
+  private low = 0;
+  private band = 0;
+  // Audio output, off while step is 0: groups of cycles for each sample.
+  private step = 0;
+  private wait = 0;
+  private sum = 0;
+  private summed = 0;
+  private readonly history = new Float32Array(HISTORY);
+  private historyIndex = 0;
+  private silentGroups = 0; // silent groups in a row
+  private leftover = 0; // silent cycles that do not make up a group yet
+  private dc = 0;
   private readonly fir: Float32Array;
 
-  constructor(frequenza: number) {
-    this.frequenza = frequenza;
-    this.fir = creaFir(frequenza / GRUPPO);
-    const [a, b, c] = this.voci;
-    a.sorgente = c;
-    b.sorgente = a;
-    c.sorgente = b;
+  constructor(frequency: number) {
+    this.frequency = frequency;
+    this.fir = createFir(frequency / GROUP);
+    const [a, b, c] = this.voices;
+    a.source = c;
+    b.source = a;
+    c.source = b;
     this.reset();
   }
 
   reset(): void {
-    for (let r = 0; r <= SID.VOLUME; r++) this.scrivi(r, 0);
-    for (const voce of this.voci) Object.assign(voce, { fase: 0, rumore: SEME, livello: 0, contatore: 0 });
-    this.basso = this.banda = 0;
+    for (let r = 0; r <= SID.VOLUME; r++) this.write(r, 0);
+    for (const voice of this.voices) Object.assign(voice, { phase: 0, noise: SEED, level: 0, counter: 0 });
+    this.low = this.band = 0;
   }
 
-  // Campioni al secondo da produrre; 0 spegne l'uscita, e il chip lavora molto meno.
-  // Si può ritoccare mentre suona, per seguire l'orologio della scheda audio.
-  campionaA(frequenza: number): void {
-    this.passo = frequenza ? this.frequenza / GRUPPO / frequenza : 0;
-    if (!frequenza) {
-      this.storia.fill(0);
-      this.pronti = this.somma = this.sommati = this.attesa = this.continua = this.basso = this.banda = 0;
-      this.muti = STORIA;
+  // Samples per second to produce; 0 turns the output off, and the chip works much less.
+  // It can be adjusted while playing, to follow the clock of the sound card.
+  sampleAt(frequency: number): void {
+    this.step = frequency ? this.frequency / GROUP / frequency : 0;
+    if (!frequency) {
+      this.history.fill(0);
+      this.ready = this.sum = this.summed = this.wait = this.dc = this.low = this.band = 0;
+      this.silentGroups = HISTORY;
     }
   }
 
-  leggi(registro: number): number {
-    switch (registro) {
+  read(register: number): number {
+    switch (register) {
       case SID.POT_X: return this.paddle[0];
       case SID.POT_Y: return this.paddle[1];
-      case SID.OSC3: return this.voci[2].uscita() >> 4;
-      case SID.ENV3: return this.voci[2].livello;
-      default: return 0; // gli altri si possono solo scrivere
+      case SID.OSC3: return this.voices[2].output() >> 4;
+      case SID.ENV3: return this.voices[2].level;
+      default: return 0; // the others are write-only
     }
   }
 
-  scrivi(registro: number, valore: number): void {
-    if (registro < SID.TAGLIO) this.voci[Math.floor(registro / SID.VOCE)].scrivi(registro % SID.VOCE, valore);
-    else if (registro === SID.TAGLIO) this.impostaTaglio((this.codiceTaglio & 0x7f8) | (valore & 7));
-    else if (registro === SID.TAGLIO_ALTO) this.impostaTaglio((this.codiceTaglio & 7) | (valore << 3));
-    else if (registro === SID.RISONANZA) {
-      this.instrada = valore & 7;
-      this.smorzamento = 2 ** ((4 - (valore >> 4)) / 8);
-    } else if (registro === SID.VOLUME) {
-      this.volume = valore & 0xf;
-      this.uscite = valore & 0xf0;
+  write(register: number, value: number): void {
+    if (register < SID.CUTOFF) this.voices[Math.floor(register / SID.VOICE)].write(register % SID.VOICE, value);
+    else if (register === SID.CUTOFF) this.setCutoff((this.cutoffCode & 0x7f8) | (value & 7));
+    else if (register === SID.CUTOFF_HIGH) this.setCutoff((this.cutoffCode & 7) | (value << 3));
+    else if (register === SID.RESONANCE) {
+      this.routing = value & 7;
+      this.damping = 2 ** ((4 - (value >> 4)) / 8);
+    } else if (register === SID.VOLUME) {
+      this.volume = value & 0xf;
+      this.outputs = value & 0xf0;
     }
   }
 
-  private impostaTaglio(codice: number): void {
-    this.codiceTaglio = codice;
-    this.taglio = 2 * Math.sin((Math.PI * this.hertzTaglio) / this.frequenza);
+  private setCutoff(code: number): void {
+    this.cutoffCode = code;
+    this.cutoff = 2 * Math.sin((Math.PI * this.cutoffHertz) / this.frequency);
   }
 
-  get hertzTaglio(): number {
-    return TAGLIO_MINIMO + ((TAGLIO_MASSIMO - TAGLIO_MINIMO) * this.codiceTaglio) / 2047;
+  get cutoffHertz(): number {
+    return MIN_CUTOFF + ((MAX_CUTOFF - MIN_CUTOFF) * this.cutoffCode) / 2047;
   }
 
-  avanza(cicli: number): void {
-    const [a, b, c] = this.voci;
-    if (a.ferma && b.ferma && c.ferma && !((a.controllo | b.controllo | c.controllo) & SYNC)
-      && (!this.passo || this.zitto)) {
-      for (const voce of this.voci) voce.salta(cicli);
-      if (this.passo) this.saltaCampioni(cicli);
+  advance(cycles: number): void {
+    const [a, b, c] = this.voices;
+    if (a.stop && b.stop && c.stop && !((a.control | b.control | c.control) & SYNC)
+      && (!this.step || this.quiet)) {
+      for (const voice of this.voices) voice.skip(cycles);
+      if (this.step) this.skipSamples(cycles);
       return;
     }
-    const suona = this.passo !== 0;
-    for (; cicli > 0; cicli--) {
-      const saleA = a.oscilla();
-      const saleB = b.oscilla();
-      const saleC = c.oscilla();
-      if (saleC && a.controllo & SYNC) a.fase = 0;
-      if (saleA && b.controllo & SYNC) b.fase = 0;
-      if (saleB && c.controllo & SYNC) c.fase = 0;
-      a.completa();
-      b.completa();
-      c.completa();
-      if (!suona) continue;
-      this.somma += this.mescola(a, b, c);
-      if (++this.sommati === GRUPPO) this.accoda();
+    const playing = this.step !== 0;
+    for (; cycles > 0; cycles--) {
+      const aRises = a.oscillate();
+      const bRises = b.oscillate();
+      const cRises = c.oscillate();
+      if (cRises && a.control & SYNC) a.phase = 0;
+      if (aRises && b.control & SYNC) b.phase = 0;
+      if (bRises && c.control & SYNC) c.phase = 0;
+      a.complete();
+      b.complete();
+      c.complete();
+      if (!playing) continue;
+      this.sum += this.mix(a, b, c);
+      if (++this.summed === GROUP) this.enqueue();
     }
   }
 
-  // Un ciclo del filtro: due integratori in anello, come nel chip. Le uscite passa basso e
-  // passa alto sono invertite rispetto all'ingresso, quella passa banda no.
-  private mescola(a: Voce, b: Voce, c: Voce): number {
-    const { instrada, uscite } = this;
-    const sa = a.livello && (a.uscita() - 2048) * a.livello;
-    const sb = b.livello && (b.uscita() - 2048) * b.livello;
-    const sc = c.livello && (c.uscita() - 2048) * c.livello;
-    let ingresso = 0;
-    let diretto = 0;
-    if (instrada & 1) ingresso += sa; else diretto += sa;
-    if (instrada & 2) ingresso += sb; else diretto += sb;
-    if (instrada & 4) ingresso += sc; else if (!(uscite & SENZA_VOCE_3)) diretto += sc;
-    const alto = ingresso + this.banda * this.smorzamento + this.basso;
-    this.banda -= alto * this.taglio;
-    this.basso += this.banda * this.taglio;
-    if (uscite & ALTO) diretto -= alto;
-    if (uscite & BANDA) diretto -= this.banda;
-    if (uscite & BASSO) diretto += this.basso;
-    return diretto * this.volume;
+  // One filter cycle: two integrators in a loop, as in the chip. The low-pass and high-pass
+  // outputs are inverted with respect to the input, the band-pass one is not.
+  private mix(a: Voice, b: Voice, c: Voice): number {
+    const { routing, outputs } = this;
+    const sa = a.level && (a.output() - 2048) * a.level;
+    const sb = b.level && (b.output() - 2048) * b.level;
+    const sc = c.level && (c.output() - 2048) * c.level;
+    let input = 0;
+    let direct = 0;
+    if (routing & 1) input += sa; else direct += sa;
+    if (routing & 2) input += sb; else direct += sb;
+    if (routing & 4) input += sc; else if (!(outputs & MUTE_VOICE_3)) direct += sc;
+    const high = input + this.band * this.damping + this.low;
+    this.band -= high * this.cutoff;
+    this.low += this.band * this.cutoff;
+    if (outputs & HIGH_PASS) direct -= high;
+    if (outputs & BAND_PASS) direct -= this.band;
+    if (outputs & LOW_PASS) direct += this.low;
+    return direct * this.volume;
   }
 
-  private get zitto(): boolean {
-    return this.muti >= STORIA && this.sommati === 0 && Math.abs(this.continua) < SILENZIO;
+  private get quiet(): boolean {
+    return this.silentGroups >= HISTORY && this.summed === 0 && Math.abs(this.dc) < SILENCE;
   }
 
-  private accoda(): void {
-    const valore = this.somma * (SCALA / GRUPPO);
-    this.somma = this.sommati = 0;
-    if (Math.abs(valore) < SILENZIO && Math.abs(this.basso) + Math.abs(this.banda) < 1) {
-      this.muti++;
-      if (this.muti === STORIA) this.basso = this.banda = 0;
-    } else this.muti = 0;
-    this.storia[this.posto] = valore;
-    this.posto = (this.posto + 1) % STORIA;
-    if (--this.attesa > 0) return;
-    // "attesa" è ora tra -1 e 0: dice quanto prima dell'ultimo gruppo cade il campione.
-    const { storia, fir, posto } = this;
-    let campione = 0;
-    let i = Math.round(-this.attesa * (FASI - 1)) * PRESE;
-    for (let k = 1; k <= PRESE; k++) campione += fir[i++] * storia[(posto - k) & (STORIA - 1)];
-    this.attesa += this.passo;
-    // Toglie la componente continua, come il condensatore in uscita.
-    this.continua += (campione - this.continua) / 2048;
-    this.emetti(Math.max(-1, Math.min(1, campione - this.continua)));
+  private enqueue(): void {
+    const value = this.sum * (SCALE / GROUP);
+    this.sum = this.summed = 0;
+    if (Math.abs(value) < SILENCE && Math.abs(this.low) + Math.abs(this.band) < 1) {
+      this.silentGroups++;
+      if (this.silentGroups === HISTORY) this.low = this.band = 0;
+    } else this.silentGroups = 0;
+    this.history[this.historyIndex] = value;
+    this.historyIndex = (this.historyIndex + 1) % HISTORY;
+    if (--this.wait > 0) return;
+    // "wait" is now between -1 and 0: it tells how long before the last group the sample falls.
+    const { history, fir, historyIndex } = this;
+    let sample = 0;
+    let i = Math.round(-this.wait * (PHASES - 1)) * TAPS;
+    for (let k = 1; k <= TAPS; k++) sample += fir[i++] * history[(historyIndex - k) & (HISTORY - 1)];
+    this.wait += this.step;
+    // Removes the DC component, like the output capacitor.
+    this.dc += (sample - this.dc) / 2048;
+    this.emit(Math.max(-1, Math.min(1, sample - this.dc)));
   }
 
-  private emetti(campione: number): void {
-    if (this.pronti < this.campioni.length) this.campioni[this.pronti++] = campione;
+  private emit(sample: number): void {
+    if (this.ready < this.samples.length) this.samples[this.ready++] = sample;
   }
 
-  private saltaCampioni(cicli: number): void {
-    this.avanzo += cicli;
-    for (; this.avanzo >= GRUPPO; this.avanzo -= GRUPPO) {
-      if (--this.attesa > 0) continue;
-      this.attesa += this.passo;
-      this.emetti(0);
+  private skipSamples(cycles: number): void {
+    this.leftover += cycles;
+    for (; this.leftover >= GROUP; this.leftover -= GROUP) {
+      if (--this.wait > 0) continue;
+      this.wait += this.step;
+      this.emit(0);
     }
   }
 }
