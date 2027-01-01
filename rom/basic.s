@@ -20,6 +20,7 @@
         .include "data/kernal.inc"
         .include "data/basic.inc"
         .import __TABLES_LOAD__, __TABLES_RUN__, __TABLES_SIZE__
+        .import ROM_BASE                  ; defined in c24.cfg
         .export error_base, main_base, crunch_base, list_base, gone_base, eval_base, usr_base
 
 .macro basic_entry name, routine
@@ -1717,7 +1718,7 @@ ISFUN:  cmp     #GOTK
         bra     FINGO
 OKNORM: jsr     PARCHK
         plx
-FINGO:  jsr     (FUNDSP,x)
+FINGO:  jsr     (FUNDSP-ROM_BASE,x)    ; offset within bank $80, see ROM_BASE in c24.cfg
         jmp     CHKNUM                  ; functions that give strings do not return here
 
 OROP:   ldy     #255

@@ -13,6 +13,7 @@
         .include "data/kernal.inc"
         .include "data/basic.inc"
         .import error_base, main_base, crunch_base, list_base, gone_base, eval_base, usr_base
+        .import ROM_BASE                  ; defined in c24.cfg
 
 ; Video chip
 PPU_CONTROL = $D000
@@ -682,7 +683,7 @@ execute:
         sbc     #$0060                  ; 128-159 follow 0-31
 :       asl
         tax
-        jmp     (controls,x)
+        jmp     (controls-ROM_BASE,x)  ; offset within bank $80, see ROM_BASE in c24.cfg
 
 ; A control appears as a reversed letter: 0-31 from "@", 128-159 from "`".
 show:
