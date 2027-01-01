@@ -483,7 +483,7 @@ TRYAGN: .byte   "?REDO FROM START", 13, 0
 ; 18 and 146 turn reversed characters on and off: the reversed spaces are the colored
 ; stripes. 5 is white.
 TITLE:  .byte   147, 13, " ", 18, 28, "   ", 158, "   ", 30, "   ", 159, "   ", 146, 5
-        .byte   "   C24 BASIC 2.5   1024K RAM", 13, 13, 0
-FREE1:  .byte   " BYTES FOR PROGRAM,", 0
+        .byte   "   C/24 BASIC 2.5   1024K RAM", 13, 13, 0
+FREE1:  .byte   " BYTES FOR PROGRAM ", 0
 FREE2:  .byte   " FOR VARIABLES", 13, 0
 DONE_OK: .byte 13, "OK", 13, 0

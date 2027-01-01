@@ -12,27 +12,27 @@ The components must be from the period: the earliest possible date is 1988. The 
 
 The chip shows 80×25 characters on 640×200 pixels, with 128 overlapping sprites that use the same pixels as the text.
 
-| Item | Value |
-| --- | --- |
-| CPU | WDC 65C816 at 2.86 MHz |
-| RAM and ROM | 1 MB of RAM, 64 KB of 200 ns ROM in an 8 MB space |
-| Software in ROM | Kernal and BASIC 2.5, compatible with the V2 of the C64 |
-| Cartridge | ROM from 64 KB to 4 MB, started by the Kernal |
-| Tape | Port identical to that of the C64 |
-| Video outputs | Analog RGB on DB9, monochrome composite |
-| Audio | 2 SID 8580 in stereo, 6 voices |
-| Controls | Keyboard with the C64 matrix, 2 joystick ports |
-| Text | 80×25 cells of 8×8 pixels, programmable characters |
-| Clock | 28.636 MHz crystal, pixels at 14.318 MHz (910 cycles per line), CPU at 2.86 MHz. In PAL the CPU runs at 2.84 MHz |
-| Frame | 200 visible lines. NTSC: 262 lines at 60 Hz. PAL: 312 lines at 50 Hz |
-| Sprites | 128, at most 32 per line, of which 30 of 32×32 |
-| Sprite sizes | 8×8 or 32×32, chosen sprite by sprite |
-| Colors | 8 palettes for text and 8 for sprites, of 8 colors with 15 bits |
-| Transparency | Color 0 of the sprites, so 7 are visible |
-| Memory | 64 KB window in the RAM shared with the CPU, in a 24-bit space |
-| Data bus | 32 bits for the chip, 8 bits for the CPU |
-| Internal memory | Sprite table 768 bytes, palettes 240 bytes, line buffers 960 bytes, map buffer 320 bytes |
-| Collision | A single flag, between sprite and sprite |
+| Item            | Value                                                                                                            |
+| --------------- | ---------------------------------------------------------------------------------------------------------------- |
+| CPU             | WDC 65C816 at 2.86 MHz                                                                                           |
+| RAM and ROM     | 1 MB of RAM, 64 KB of 200 ns ROM in an 8 MB space                                                                |
+| Software in ROM | Kernal and BASIC 2.5, compatible with the V2 of the C64                                                          |
+| Cartridge       | ROM from 64 KB to 4 MB, started by the Kernal                                                                    |
+| Tape            | Port identical to that of the C64                                                                                |
+| Video outputs   | Analog RGB on DB9, monochrome composite                                                                          |
+| Audio           | 2 SID 8580 in stereo, 6 voices                                                                                   |
+| Controls        | Keyboard with the C64 matrix, 2 joystick ports                                                                   |
+| Text            | 80×25 cells of 8×8 pixels, programmable characters                                                               |
+| Clock           | 28.636 MHz crystal, pixels at 14.318 MHz (910 cycles per line), CPU at 2.86 MHz. In PAL the CPU runs at 2.84 MHz |
+| Frame           | 200 visible lines. NTSC: 262 lines at 60 Hz. PAL: 312 lines at 50 Hz                                             |
+| Sprites         | 128, at most 32 per line, of which 30 of 32×32                                                                   |
+| Sprite sizes    | 8×8 or 32×32, chosen sprite by sprite                                                                            |
+| Colors          | 8 palettes for text and 8 for sprites, of 8 colors with 15 bits                                                  |
+| Transparency    | Color 0 of the sprites, so 7 are visible                                                                         |
+| Memory          | 64 KB window in the RAM shared with the CPU, in a 24-bit space                                                   |
+| Data bus        | 32 bits for the chip, 8 bits for the CPU                                                                         |
+| Internal memory | Sprite table 768 bytes, palettes 240 bytes, line buffers 960 bytes, map buffer 320 bytes                         |
+| Collision       | A single flag, between sprite and sprite                                                                         |
 
 ### Block diagram
 
@@ -58,11 +58,11 @@ CPU and chip have 182 accesses each per line. Text and sprites come together onl
 
 The 2 highest bits of the address are enough to tell internal ROM, cartridge and the rest apart. The RAM takes the first 16 banks.
 
-| Addresses | Contents | Size |
-| --- | --- | --- |
-| `$00:0000-$0F:FFFF` | Shared RAM | 1 MB |
-| `$10:0000-$3F:FFFF` | Free | 3 MB |
-| `$40:0000-$7F:FFFF` | Cartridge ROM | 4 MB |
+| Addresses           | Contents                                 | Size |
+| ------------------- | ---------------------------------------- | ---- |
+| `$00:0000-$0F:FFFF` | Shared RAM                               | 1 MB |
+| `$10:0000-$3F:FFFF` | Free                                     | 3 MB |
+| `$40:0000-$7F:FFFF` | Cartridge ROM                            | 4 MB |
 | `$80:0000-$FF:FFFF` | Space for the internal ROM, 64 KB fitted | 8 MB |
 
 In bank `$00` the CPU sees the I/O at `$D000-$DFFF` and 8 KB of ROM at `$E000-$FFFF`, because the 65C816 reads the interrupt vectors from there. The rest of the bank is still RAM, needed for stack and direct page.
@@ -71,14 +71,14 @@ The chip reads only the RAM, so the window can be in any of the 16 banks from `$
 
 ### RAM usage (proposal)
 
-| Banks | Use | Size |
-| --- | --- | --- |
-| `$00` | System: direct page, stack, Kernal variables | 64 KB |
-| `$01` | Default video window | 64 KB |
-| `$02` | BASIC program | 64 KB |
-| `$03` | BASIC variables and strings | 64 KB |
-| `$04-$0E` | Data, machine language and other video windows | 704 KB |
-| `$0F` | BASIC work area, only during string garbage collection and RENUMBER | 64 KB |
+| Banks     | Use                                                                 | Size   |
+| --------- | ------------------------------------------------------------------- | ------ |
+| `$00`     | System: direct page, stack, Kernal variables                        | 64 KB  |
+| `$01`     | Default video window                                                | 64 KB  |
+| `$02`     | BASIC program                                                       | 64 KB  |
+| `$03`     | BASIC variables and strings                                         | 64 KB  |
+| `$04-$0E` | Data, machine language and other video windows                      | 704 KB |
+| `$0F`     | BASIC work area, only during string garbage collection and RENUMBER | 64 KB  |
 
 ### Addressing
 
@@ -86,11 +86,11 @@ The chip sees a 64 KB window, relocatable in steps of 64 KB in a 16 MB space. Th
 
 ### Contents of the window
 
-| Area | Calculation | Bytes |
-| --- | --- | --- |
-| Text map | 80 × 25 × 2 | 4,000 |
-| Characters | 256 × 32 | 8,192 |
-| Sprite table | 128 × 6 | 768 |
+| Area          | Calculation                   | Bytes            |
+| ------------- | ----------------------------- | ---------------- |
+| Text map      | 80 × 25 × 2                   | 4,000            |
+| Characters    | 256 × 32                      | 8,192            |
+| Sprite table  | 128 × 6                       | 768              |
 | Sprite images | 136 of 32×32 (384 bytes each) | 52,576 available |
 
 The position of map, characters and sprite table is chosen with the offset registers, in multiples of 4.
@@ -101,22 +101,22 @@ Each pixel uses 3 bits, so 8 pixels take 3 bytes. In characters and 8×8 sprites
 
 ### Text cell (16 bits)
 
-| Field | Bits |
-| --- | --- |
-| Character | 8 |
-| Palette | 3 |
-| Horizontal flip | 1 |
-| Vertical flip | 1 |
-| Priority over sprites | 1 |
-| Free | 2 |
+| Field                 | Bits |
+| --------------------- | ---- |
+| Character             | 8    |
+| Palette               | 3    |
+| Horizontal flip       | 1    |
+| Vertical flip         | 1    |
+| Priority over sprites | 1    |
+| Free                  | 2    |
 
 ### Sprite (6 bytes)
 
-| Word | Contents |
-| --- | --- |
-| 0 | X (10 bits), size (1), horizontal flip (1), vertical flip (1), palette (3) |
-| 1 | Y (8 bits), free (8) |
-| 2 | Offset of the image (16 bits), a multiple of 4 |
+| Word | Contents                                                                   |
+| ---- | -------------------------------------------------------------------------- |
+| 0    | X (10 bits), size (1), horizontal flip (1), vertical flip (1), palette (3) |
+| 1    | Y (8 bits), free (8)                                                       |
+| 2    | Offset of the image (16 bits), a multiple of 4                             |
 
 ## Line timing and memory accesses
 
@@ -127,14 +127,14 @@ CPU and chip take turns on the RAM every half cycle, so neither waits for the ot
 
 In the worst case, a line with 30 sprites of 32×32 and 2 of 8×8, the chip uses all of its 182 accesses. The CPU never stops.
 
-| Use | Calculation | Accesses |
-| --- | --- | --- |
-| Text map | 40 accesses spread over 8 lines | 5 |
-| Characters | 80 × 1 | 80 |
-| 32×32 sprites | 30 × 3 | 90 |
-| 8×8 sprites | 2 × 1 | 2 |
-| DRAM refresh | 5 rows | 5 |
-| Total | 910 cycles / 5 | 182 |
+| Use           | Calculation                     | Accesses |
+| ------------- | ------------------------------- | -------- |
+| Text map      | 40 accesses spread over 8 lines | 5        |
+| Characters    | 80 × 1                          | 80       |
+| 32×32 sprites | 30 × 3                          | 90       |
+| 8×8 sprites   | 2 × 1                           | 2        |
+| DRAM refresh  | 5 rows                          | 5        |
+| Total         | 910 cycles / 5                  | 182      |
 
 The chip reads the next text row ahead, 5 accesses per line, and keeps it in a two-row buffer (320 bytes). This leaves 92 accesses per line for sprites: 3 for each 32×32 sprite and 1 for each 8×8 sprite.
 
@@ -148,12 +148,12 @@ HBlank offers 54 accesses, while sprites ask for up to 92. That is why they are 
 
 The highest frequency to generate is 28.636 MHz, that is, 10 times the CPU and 2 times the pixels. A crystal with a few dividers is enough, without multipliers: it is the same frequency as the [main clock of the NTSC Amiga](https://discmaster.textfiles.com/view/18/Amiga%20Developer%20CD%20v2.1.iso/Reference/Amiga_Mail_Vol2/Archives/Plain/jf90.lha/GenlokXII-26.ascii).
 
-| Signal | Frequency | Multiple of the CPU | How it is obtained |
-| --- | --- | --- | --- |
-| Crystal | 28.636 MHz | 10 | Oscillator |
-| Pixel | 14.318 MHz | 5 | Crystal / 2 |
-| CPU | 2.864 MHz | 1 | Crystal / 10 |
-| SID and CIA | 1.023 MHz | 1 / 2.8 | Crystal / 28 |
+| Signal      | Frequency  | Multiple of the CPU | How it is obtained |
+| ----------- | ---------- | ------------------- | ------------------ |
+| Crystal     | 28.636 MHz | 10                  | Oscillator         |
+| Pixel       | 14.318 MHz | 5                   | Crystal / 2        |
+| CPU         | 2.864 MHz  | 1                   | Crystal / 10       |
+| SID and CIA | 1.023 MHz  | 1 / 2.8             | Crystal / 28       |
 
 For the DRAM signals the chip uses both edges of the crystal, in steps of 17.5 ns. In each turn of 10 steps RAS stays low for 5 (87.3 ns, minimum 85) and high for 5 (87.3 ns, minimum 70). The tightest margin is 2.3 ns, so the clock must have a duty cycle very close to 50%.
 
@@ -161,26 +161,26 @@ For the DRAM signals the chip uses both edges of the crystal, in steps of 17.5 n
 
 12 registers of 8 bits are enough, because the CPU writes map, characters and sprites directly to memory. The proposed base is `$00:D000`, where the C64 has its video chip; the table gives the distance from the base.
 
-| Register | Function |
-| --- | --- |
-| `$00` | Control: video, sprites, interrupts, ninth bit of the interrupt line |
-| `$01` | Status: VBlank, too many sprites on the line, collision, PAL or NTSC, ninth bit of the current line |
-| `$02` | Current line / interrupt line, 8 low bits |
-| `$03` | Bank: 8 high bits of the address |
-| `$04-$05` | Offset of the text map |
-| `$06-$07` | Offset of the characters |
-| `$08-$09` | Offset of the sprite table |
-| `$0A-$0B` | Palette address and data |
+| Register  | Function                                                                                            |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| `$00`     | Control: video, sprites, interrupts, ninth bit of the interrupt line                                |
+| `$01`     | Status: VBlank, too many sprites on the line, collision, PAL or NTSC, ninth bit of the current line |
+| `$02`     | Current line / interrupt line, 8 low bits                                                           |
+| `$03`     | Bank: 8 high bits of the address                                                                    |
+| `$04-$05` | Offset of the text map                                                                              |
+| `$06-$07` | Offset of the characters                                                                            |
+| `$08-$09` | Offset of the sprite table                                                                          |
+| `$0A-$0B` | Palette address and data                                                                            |
 
 ### Details used by the emulator (proposal)
 
-| Bit | Control `$00` | Status `$01` |
-| --- | --- | --- |
-| 0 | Video on | VBlank |
-| 1 | Sprites on | Too many sprites on the line |
-| 2 | VBlank interrupt | Collision |
-| 3 | Line interrupt | PAL |
-| 4 | Ninth bit of the interrupt line | Ninth bit of the current line |
+| Bit | Control `$00`                   | Status `$01`                  |
+| --- | ------------------------------- | ----------------------------- |
+| 0   | Video on                        | VBlank                        |
+| 1   | Sprites on                      | Too many sprites on the line  |
+| 2   | VBlank interrupt                | Collision                     |
+| 3   | Line interrupt                  | PAL                           |
+| 4   | Ninth bit of the interrupt line | Ninth bit of the current line |
 
 - **Status:** reading clears the flags for too many sprites and collision and the interrupt requests.
 - **Palette:** `$0A` is the address in bytes, from 0 to 255, and advances by itself on every write to `$0B`. A color takes 2 bytes, with red in the 5 low bits, then green and blue.
@@ -203,12 +203,12 @@ The ROM is 200 ns, like that of the cartridge. At 2.86 MHz a CPU cycle lasts 349
 
 ### Layout in bank `$80` (proposal)
 
-| Addresses | Contents | Size |
-| --- | --- | --- |
-| `$80:0000-$3FFF` | BASIC | 16 KB |
-| `$80:4000-$43FF` | Font, 1 bit per pixel | 1 KB |
-| `$80:4400-$BFFF` | Free | 31 KB |
-| `$80:C000-$FFFF` | Kernal | 16 KB |
+| Addresses        | Contents              | Size  |
+| ---------------- | --------------------- | ----- |
+| `$80:0000-$3FFF` | BASIC                 | 16 KB |
+| `$80:4000-$43FF` | Font, 1 bit per pixel | 1 KB  |
+| `$80:4400-$BFFF` | Free                  | 31 KB |
+| `$80:C000-$FFFF` | Kernal                | 16 KB |
 
 The sizes are design limits. Today BASIC takes 11.4 KB and the Kernal 5.8. In the free space there is a machine language demo of about 10 KB, started with `SYS $804400`.
 
@@ -222,33 +222,33 @@ The sizes are design limits. Today BASIC takes 11.4 KB and the Kernal 5.8. In th
 
 Each entry is called with `JSL` and with 8-bit or 16-bit registers. It preserves all registers, except those in which it returns a value. Free entries return with C = 1. The file entries also give C = 1 in case of error, with the number of the BASIC message in A, or 0 if RUN/STOP was pressed.
 
-| Address | Name | Function |
-| --- | --- | --- |
-| `$FE00` | `CINT` | Puts screen, font, palettes and sprites back as at power-on |
-| `$FE04` | `IOINIT` | Prepares CIA, SID and keyboard and starts the 60 Hz interrupt |
-| `$FE08` | `RESTOR` | Puts the vectors back in RAM |
-| `$FE0C` | `CHROUT` | Writes the character in A to the screen, or to the file chosen with CHKOUT |
-| `$FE10` | `CHRIN` | Lets a line be typed, then returns it in A one character at a time. The last is 13. After CHKIN it reads from the file |
-| `$FE14` | `GETIN` | Takes a key from the buffer. Gives A = 0 if it is empty |
-| `$FE18` | `STOP` | Gives Z = 1 if RUN/STOP is pressed |
-| `$FE1C` | `STROUT` | Writes the text at address A of bank X, up to a zero |
-| `$FE20` | `PLOT` | Moves the cursor to row X and column Y. With C = 1 it reads them |
-| `$FE24` | `CURSOR` | Turns the cursor on. With A = 0 it turns it off |
-| `$FE28` | `COLOR` | Puts color A in entry X of the palette. With X = 128 it changes the background |
-| `$FE2C` | `RDTIM` | Reads the clock in sixtieths of a second: 16 low bits in A, the rest in X |
-| `$FE30` | `SETTIM` | Sets the clock |
-| `$FE34` | `SETLFS` | Chooses file A, device X and secondary address Y |
-| `$FE38` | `SETNAM` | Chooses the name: A characters at address X of bank Y |
-| `$FE3C` | `SETMSG` | With A = 0 it removes the messages, except those that ask to press a key |
-| `$FE40` | `READST` | Gives the status in A, with the same bits as ST |
-| `$FE44` | `OPEN` | Opens the file of SETLFS and SETNAM |
-| `$FE48` | `CLOSE` | Closes file A |
-| `$FE4C` | `CHKIN` | Makes CHRIN and GETIN read from file X |
-| `$FE50` | `CHKOUT` | Makes CHROUT write to file X |
-| `$FE54` | `CLRCHN` | Goes back to keyboard and screen |
-| `$FE58` | `CLALL` | Like CLRCHN, and forgets the open files |
-| `$FE5C` | `LOAD` | Loads at address X of bank Y and returns the end there. With A = 1 it only compares |
-| `$FE60` | `SAVE` | Records the bytes from A to X, excluded, of bank Y |
+| Address | Name     | Function                                                                                                               |
+| ------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `$FE00` | `CINT`   | Puts screen, font, palettes and sprites back as at power-on                                                            |
+| `$FE04` | `IOINIT` | Prepares CIA, SID and keyboard and starts the 60 Hz interrupt                                                          |
+| `$FE08` | `RESTOR` | Puts the vectors back in RAM                                                                                           |
+| `$FE0C` | `CHROUT` | Writes the character in A to the screen, or to the file chosen with CHKOUT                                             |
+| `$FE10` | `CHRIN`  | Lets a line be typed, then returns it in A one character at a time. The last is 13. After CHKIN it reads from the file |
+| `$FE14` | `GETIN`  | Takes a key from the buffer. Gives A = 0 if it is empty                                                                |
+| `$FE18` | `STOP`   | Gives Z = 1 if RUN/STOP is pressed                                                                                     |
+| `$FE1C` | `STROUT` | Writes the text at address A of bank X, up to a zero                                                                   |
+| `$FE20` | `PLOT`   | Moves the cursor to row X and column Y. With C = 1 it reads them                                                       |
+| `$FE24` | `CURSOR` | Turns the cursor on. With A = 0 it turns it off                                                                        |
+| `$FE28` | `COLOR`  | Puts color A in entry X of the palette. With X = 128 it changes the background                                         |
+| `$FE2C` | `RDTIM`  | Reads the clock in sixtieths of a second: 16 low bits in A, the rest in X                                              |
+| `$FE30` | `SETTIM` | Sets the clock                                                                                                         |
+| `$FE34` | `SETLFS` | Chooses file A, device X and secondary address Y                                                                       |
+| `$FE38` | `SETNAM` | Chooses the name: A characters at address X of bank Y                                                                  |
+| `$FE3C` | `SETMSG` | With A = 0 it removes the messages, except those that ask to press a key                                               |
+| `$FE40` | `READST` | Gives the status in A, with the same bits as ST                                                                        |
+| `$FE44` | `OPEN`   | Opens the file of SETLFS and SETNAM                                                                                    |
+| `$FE48` | `CLOSE`  | Closes file A                                                                                                          |
+| `$FE4C` | `CHKIN`  | Makes CHRIN and GETIN read from file X                                                                                 |
+| `$FE50` | `CHKOUT` | Makes CHROUT write to file X                                                                                           |
+| `$FE54` | `CLRCHN` | Goes back to keyboard and screen                                                                                       |
+| `$FE58` | `CLALL`  | Like CLRCHN, and forgets the open files                                                                                |
+| `$FE5C` | `LOAD`   | Loads at address X of bank Y and returns the end there. With A = 1 it only compares                                    |
+| `$FE60` | `SAVE`   | Records the bytes from A to X, excluded, of bank Y                                                                     |
 
 #### Memory and interrupts (proposal)
 
@@ -273,18 +273,18 @@ BASIC 2.5 is the BASIC V2 of the C64 plus 10 new keywords. It is in the ROM of t
 
 #### New keywords
 
-| Keyword | Token | Use |
-| --- | --- | --- |
-| `DO` | `$EB` | Starts a loop, with optional `WHILE` or `UNTIL` |
-| `LOOP` | `$EC` | Closes the loop, with optional `WHILE` or `UNTIL` |
-| `EXIT` | `$ED` | Leaves the loop at once |
-| `WHILE` | `$FD` | Repeats while the condition is true |
-| `UNTIL` | `$FC` | Repeats while the condition is false |
-| `ELSE` | `$D5` | Alternative of `IF` |
-| `BEGIN` | `$FE $18` | Opens a block of several lines after `THEN` or `ELSE` |
-| `BEND` | `$FE $19` | Closes the block |
-| `HEX$` | `$D2` | Converts a number to hexadecimal text |
-| `RENUMBER` | `$F8` | Renumbers the program |
+| Keyword    | Token     | Use                                                   |
+| ---------- | --------- | ----------------------------------------------------- |
+| `DO`       | `$EB`     | Starts a loop, with optional `WHILE` or `UNTIL`       |
+| `LOOP`     | `$EC`     | Closes the loop, with optional `WHILE` or `UNTIL`     |
+| `EXIT`     | `$ED`     | Leaves the loop at once                               |
+| `WHILE`    | `$FD`     | Repeats while the condition is true                   |
+| `UNTIL`    | `$FC`     | Repeats while the condition is false                  |
+| `ELSE`     | `$D5`     | Alternative of `IF`                                   |
+| `BEGIN`    | `$FE $18` | Opens a block of several lines after `THEN` or `ELSE` |
+| `BEND`     | `$FE $19` | Closes the block                                      |
+| `HEX$`     | `$D2`     | Converts a number to hexadecimal text                 |
+| `RENUMBER` | `$F8`     | Renumbers the program                                 |
 
 The tokens are those of [BASIC 3.5 and 7.0](https://www.commodore.ca/manuals/funet/cbm/programming/cbm-basic-tokens.txt), used by the Plus/4 and the C128; BEGIN and BEND exist only in 7.0. All 76 tokens of V2, from $80 to $CB, are still there too.
 
@@ -325,18 +325,18 @@ The tokens are those of [BASIC 3.5 and 7.0](https://www.commodore.ca/manuals/fun
 
 #### Space in the 16 KB
 
-| Part | Bytes |
-| --- | --- |
-| Interpreter and V2 functions | 6,916 |
-| Floating point numbers | 2,582 |
-| `DO`, `LOOP`, `EXIT`, `ELSE`, `BEGIN`, `BEND` | 435 |
-| `RENUMBER` | 644 |
-| Files and tape | 450 |
-| Cartridge extensions | 287 |
-| String garbage collection | 173 |
-| Hexadecimal | 143 |
-| **Total** | **11,630** |
-| Free | 4,754 |
+| Part                                          | Bytes      |
+| --------------------------------------------- | ---------- |
+| Interpreter and V2 functions                  | 6,916      |
+| Floating point numbers                        | 2,582      |
+| `DO`, `LOOP`, `EXIT`, `ELSE`, `BEGIN`, `BEND` | 435        |
+| `RENUMBER`                                    | 644        |
+| Files and tape                                | 450        |
+| Cartridge extensions                          | 287        |
+| String garbage collection                     | 173        |
+| Hexadecimal                                   | 143        |
+| **Total**                                     | **11,630** |
+| Free                                          | 4,754      |
 
 These are measurements on the ROM of the emulator. Commands for sprites and sound are missing: `POKE` or a cartridge is used instead.
 
@@ -346,10 +346,10 @@ The cartridge contains from 64 KB to 4 MB of ROM and takes banks `$40-$7F`. At p
 
 ### Contents
 
-| Address | Contents |
-| --- | --- |
+| Address          | Contents                             |
+| ---------------- | ------------------------------------ |
 | `$40:0000-$0003` | `CART` signature (`$43 $41 $52 $54`) |
-| `$40:0004` | First instruction of the program |
+| `$40:0004`       | First instruction of the program     |
 
 The sizes are powers of 2: 64, 128, 256 and 512 KB, 1, 2 and 4 MB. Cartridges smaller than 4 MB repeat by themselves in the free space, so the signature is always at `$40:0000`.
 
@@ -391,23 +391,23 @@ A cartridge can add up to 128 keywords to BASIC, as the Super Expander did, but 
 
 BASIC offers these routines to cartridges, to be called with `JSL`. [A complete example](../rom/example.s) adds two commands and two functions.
 
-| Address | Name | Function |
-| --- | --- | --- |
-| `$80:0000` | `COLD` | Cold start, for the Kernal |
-| `$80:0004` | `WARM` | Return to READY, for the Kernal |
-| `$80:0008` | `EXTEND` | Receives the keyword table: address in A, bank in X |
-| `$80:000C` | `CHRGET` | Moves to the next character and gives it in A |
-| `$80:0010` | `CHRGOT` | Gives the current character in A again |
-| `$80:0014` | `FRMEVL` | Evaluates an expression. A = 0 if it is a number, 255 if it is a string |
-| `$80:0018` | `FRMNUM` | Evaluates a numeric expression |
-| `$80:001C` | `GETBYT` | Evaluates an expression from 0 to 255 and gives it in X |
-| `$80:0020` | `GETADR` | Gives the result as a 24-bit integer: A low, Y middle, X high |
-| `$80:0024` | `SYNCHR` | Requires the character in A, for example a parenthesis, and moves past it |
+| Address    | Name     | Function                                                                        |
+| ---------- | -------- | ------------------------------------------------------------------------------- |
+| `$80:0000` | `COLD`   | Cold start, for the Kernal                                                      |
+| `$80:0004` | `WARM`   | Return to READY, for the Kernal                                                 |
+| `$80:0008` | `EXTEND` | Receives the keyword table: address in A, bank in X                             |
+| `$80:000C` | `CHRGET` | Moves to the next character and gives it in A                                   |
+| `$80:0010` | `CHRGOT` | Gives the current character in A again                                          |
+| `$80:0014` | `FRMEVL` | Evaluates an expression. A = 0 if it is a number, 255 if it is a string         |
+| `$80:0018` | `FRMNUM` | Evaluates a numeric expression                                                  |
+| `$80:001C` | `GETBYT` | Evaluates an expression from 0 to 255 and gives it in X                         |
+| `$80:0020` | `GETADR` | Gives the result as a 24-bit integer: A low, Y middle, X high                   |
+| `$80:0024` | `SYNCHR` | Requires the character in A, for example a parenthesis, and moves past it       |
 | `$80:0028` | `PTRGET` | Reads the name of a variable and gives its address in bank `$03`: A low, Y high |
-| `$80:002C` | `GETSTR` | Gives the evaluated string: length in A, address in X and Y |
-| `$80:0030` | `PUTNUM` | Returns an integer: A low, Y middle, X high |
-| `$80:0034` | `PUTSTR` | Returns the text of bank `$03` at A and Y, ended by a zero |
-| `$80:0038` | `ERROR` | Stops the program with error number X |
+| `$80:002C` | `GETSTR` | Gives the evaluated string: length in A, address in X and Y                     |
+| `$80:0030` | `PUTNUM` | Returns an integer: A low, Y middle, X high                                     |
+| `$80:0034` | `PUTSTR` | Returns the text of bank `$03` at A and Y, ended by a zero                      |
+| `$80:0038` | `ERROR`  | Stops the program with error number X                                           |
 
 ### Hardware
 
@@ -438,13 +438,13 @@ The CPU reaches the RAM only in the turns granted by the video chip; ROM, cartri
 
 ### I/O map in bank `$00`
 
-| Addresses | Device | Clock |
-| --- | --- | --- |
-| `$D000-$D00B` | Video chip | CPU |
-| `$D400-$D41F` | SID 1, left channel | 1.023 MHz |
+| Addresses     | Device               | Clock     |
+| ------------- | -------------------- | --------- |
+| `$D000-$D00B` | Video chip           | CPU       |
+| `$D400-$D41F` | SID 1, left channel  | 1.023 MHz |
 | `$D420-$D43F` | SID 2, right channel | 1.023 MHz |
-| `$DC00-$DC0F` | CIA 1 | 1.023 MHz |
-| `$DD00-$DD0F` | CIA 2 | 1.023 MHz |
+| `$DC00-$DC0F` | CIA 1                | 1.023 MHz |
+| `$DD00-$DD0F` | CIA 2                | 1.023 MHz |
 
 SID and CIA use the same clock as the NTSC C64, obtained from the crystal divided by 28. The CPU synchronizes on every access: it takes from 3 to 6 cycles.
 
@@ -452,14 +452,14 @@ SID and CIA use the same clock as the NTSC C64, obtained from the crystal divide
 
 Connector, voltages, signals and data format are those of the C64, so the same recorder can be plugged in ([pinout](https://www.c64-wiki.com/wiki/Cassette_Port)).
 
-| Contact | Signal | Connection |
-| --- | --- | --- |
-| A-1 | Ground | Power |
-| B-2 | +5 V | Power |
-| C-3 | Motor, about 6 V | CIA 2, PA2, through a transistor: 0 turns it on |
-| D-4 | Read | CIA 1, FLAG |
-| E-5 | Write | CIA 2, PA0 |
-| F-6 | Key pressed | CIA 2, PA1: 0 if pressed |
+| Contact | Signal           | Connection                                      |
+| ------- | ---------------- | ----------------------------------------------- |
+| A-1     | Ground           | Power                                           |
+| B-2     | +5 V             | Power                                           |
+| C-3     | Motor, about 6 V | CIA 2, PA2, through a transistor: 0 turns it on |
+| D-4     | Read             | CIA 1, FLAG                                     |
+| E-5     | Write            | CIA 2, PA0                                      |
+| F-6     | Key pressed      | CIA 2, PA1: 0 if pressed                        |
 
 On the C64 motor, write and key go through the internal port of the 6510. The 65C816 does not have one, so CIA 2 handles them.
 
@@ -474,41 +474,41 @@ On the C64 motor, write and key go through the internal port of the 6510. The 65
 
 The main output is analog RGB at 15.734 kHz and 60.05 Hz, not interlaced, suitable for Commodore 1084S monitors.
 
-| DB9 contact | Signal |
-| --- | --- |
-| 1, 2 | Ground |
-| 3 | Red |
-| 4 | Green |
-| 5 | Blue |
-| 6 | Not connected |
-| 7 | Composite sync |
-| 8 | Horizontal sync |
-| 9 | Vertical sync |
+| DB9 contact | Signal          |
+| ----------- | --------------- |
+| 1, 2        | Ground          |
+| 3           | Red             |
+| 4           | Green           |
+| 5           | Blue            |
+| 6           | Not connected   |
+| 7           | Composite sync  |
+| 8           | Horizontal sync |
+| 9           | Vertical sync   |
 
 - **Levels:** 0.7 V into 75 ohm for each color, as the [1084S](https://bigbookofamigahardware.com/bboah/product.aspx?id=849) requires.
 - **Converter:** 5 bits per color, so 32,768 colors.
 - **Composite:** monochrome RCA jack, 1 V into 75 ohm. Color is left out because 640 pixels per line exceed the bandwidth of the NTSC signal and text would be unreadable.
 - **Border:** it uses color 0 of the first text palette. With the video off the output is black.
 
-| Part of the line | Pixels | Duration |
-| --- | --- | --- |
-| Image | 640 | 44.70 µs |
-| Right border | 57 | 3.98 µs |
-| Pause before sync | 21 | 1.47 µs |
-| Horizontal sync | 67 | 4.68 µs |
-| Pause after sync | 68 | 4.75 µs |
-| Left border | 57 | 3.98 µs |
-| Total | 910 | 63.56 µs |
+| Part of the line  | Pixels | Duration |
+| ----------------- | ------ | -------- |
+| Image             | 640    | 44.70 µs |
+| Right border      | 57     | 3.98 µs  |
+| Pause before sync | 21     | 1.47 µs  |
+| Horizontal sync   | 67     | 4.68 µs  |
+| Pause after sync  | 68     | 4.75 µs  |
+| Left border       | 57     | 3.98 µs  |
+| Total             | 910    | 63.56 µs |
 
 | Part of the frame | Lines |
-| --- | --- |
-| Image | 200 |
-| Bottom border | 20 |
-| Pause before sync | 3 |
-| Vertical sync | 3 |
-| Pause after sync | 14 |
-| Top border | 22 |
-| Total | 262 |
+| ----------------- | ----- |
+| Image             | 200   |
+| Bottom border     | 20    |
+| Pause before sync | 3     |
+| Vertical sync     | 3     |
+| Pause after sync  | 14    |
+| Top border        | 22    |
+| Total             | 262   |
 
 For memory accesses, the borders are part of HBlank (270 pixels) and VBlank (62 lines).
 
@@ -531,58 +531,58 @@ The keyboard uses the 8×8 matrix of the C64, so the same keyboard can be fitted
 
 The two ports have the 9-contact connector and the [C64 pinout](https://www.c64-wiki.com/wiki/Controlport), so they accept the same joysticks, paddles and mice.
 
-| Contact | Signal | Port 1 | Port 2 |
-| --- | --- | --- | --- |
-| 1 | Up | CIA 2, PB0 | CIA 2, PA3 |
-| 2 | Down | CIA 2, PB1 | CIA 2, PA4 |
-| 3 | Left | CIA 2, PB2 | CIA 2, PA5 |
-| 4 | Right | CIA 2, PB3 | CIA 2, PA6 |
-| 5 | POT Y | SID 1 | SID 2 |
-| 6 | Fire | CIA 2, PB4 | CIA 2, PA7 |
-| 7 | +5 V | Power | Power |
-| 8 | Ground | Power | Power |
-| 9 | POT X | SID 1 | SID 2 |
+| Contact | Signal | Port 1     | Port 2     |
+| ------- | ------ | ---------- | ---------- |
+| 1       | Up     | CIA 2, PB0 | CIA 2, PA3 |
+| 2       | Down   | CIA 2, PB1 | CIA 2, PA4 |
+| 3       | Left   | CIA 2, PB2 | CIA 2, PA5 |
+| 4       | Right  | CIA 2, PB3 | CIA 2, PA6 |
+| 5       | POT Y  | SID 1      | SID 2      |
+| 6       | Fire   | CIA 2, PB4 | CIA 2, PA7 |
+| 7       | +5 V   | Power      | Power      |
+| 8       | Ground | Power      | Power      |
+| 9       | POT X  | SID 1      | SID 2      |
 
 On the C64 the joysticks share their lines with the keyboard and can cause ghost keys. Here they have their own lines. With two SIDs there is no need for the 4066 switch that the C64 uses for paddles either.
 
 ### Use of the CIAs
 
-| Lines | CIA 1 | CIA 2 |
-| --- | --- | --- |
-| Port A | Keyboard columns | PA0-PA2 tape, PA3-PA7 joystick 2 |
-| Port B | Keyboard rows | PB0-PB4 joystick 1, PB5-PB7 free |
-| FLAG | Tape read | Free |
-| Timer A | 60 Hz interrupt of the Kernal | Free |
-| Timer B | Measuring the tape pulses | Free |
-| Interrupt | IRQ | NMI |
+| Lines     | CIA 1                         | CIA 2                            |
+| --------- | ----------------------------- | -------------------------------- |
+| Port A    | Keyboard columns              | PA0-PA2 tape, PA3-PA7 joystick 2 |
+| Port B    | Keyboard rows                 | PB0-PB4 joystick 1, PB5-PB7 free |
+| FLAG      | Tape read                     | Free                             |
+| Timer A   | 60 Hz interrupt of the Kernal | Free                             |
+| Timer B   | Measuring the tape pulses     | Free                             |
+| Interrupt | IRQ                           | NMI                              |
 
 ### NTSC and PAL versions
 
 The two versions use the same chips. What changes is the crystal and one contact of the video chip, which selects the number of lines and the divider for SID and CIA.
 
-| Item | NTSC | PAL |
-| --- | --- | --- |
-| Crystal | 28.636 MHz | 28.375 MHz |
-| Pixel | 14.318 MHz | 14.188 MHz |
-| CPU | 2.864 MHz | 2.838 MHz |
-| SID and CIA | 1.023 MHz (crystal / 28) | 0.978 MHz (crystal / 29) |
-| Pixels per line | 910 | 910 |
-| Lines per frame | 262 | 312 |
-| Horizontal frequency | 15.734 kHz | 15.591 kHz |
-| Vertical frequency | 60.05 Hz | 49.97 Hz |
-| RAM turn | 174.6 ns | 176.2 ns |
+| Item                 | NTSC                     | PAL                      |
+| -------------------- | ------------------------ | ------------------------ |
+| Crystal              | 28.636 MHz               | 28.375 MHz               |
+| Pixel                | 14.318 MHz               | 14.188 MHz               |
+| CPU                  | 2.864 MHz                | 2.838 MHz                |
+| SID and CIA          | 1.023 MHz (crystal / 28) | 0.978 MHz (crystal / 29) |
+| Pixels per line      | 910                      | 910                      |
+| Lines per frame      | 262                      | 312                      |
+| Horizontal frequency | 15.734 kHz               | 15.591 kHz               |
+| Vertical frequency   | 60.05 Hz                 | 49.97 Hz                 |
+| RAM turn             | 174.6 ns                 | 176.2 ns                 |
 
 In PAL the 182 turns per line stay the same, so text and sprites have the same limits. The DRAM has more margin: 11.2 ns instead of 9.6. 5 refresh accesses per line are still enough.
 
 | Part of the PAL frame | Lines |
-| --- | --- |
-| Image | 200 |
-| Bottom border | 43 |
-| Pause before sync | 3 |
-| Vertical sync | 3 |
-| Pause after sync | 18 |
-| Top border | 45 |
-| Total | 312 |
+| --------------------- | ----- |
+| Image                 | 200   |
+| Bottom border         | 43    |
+| Pause before sync     | 3     |
+| Vertical sync         | 3     |
+| Pause after sync      | 18    |
+| Top border            | 45    |
+| Total                 | 312   |
 
 - **Borders:** they are taller in PAL, as on the C64, because the image is still 200 lines.
 - **Sound:** SID and CIA run only 0.7% slower than on the PAL C64 (0.985 MHz), so its note tables apply.
@@ -627,23 +627,23 @@ In PAL the 182 turns per line stay the same, so text and sprites have the same l
 
 ### Choices proposed by Claude, to be confirmed
 
-| Choice | Reason |
-| --- | --- |
-| Size chosen sprite by sprite | 1 bit is enough and the two sizes can be mixed |
-| 8 palettes for characters with 3 bits per pixel | Same format as the sprites. With 1 bit per pixel and two colors per cell, 256 characters would take 2 KB instead of 8 |
-| The chip acts as the DRAM controller | It generates the RAS and CAS signals and handles refresh, like the video chip of the C64 |
-| 6 bytes per sprite | X needs 10 bits and the image offset 16 |
-| Two line buffers of 640 × 6 bits | HBlank offers 54 accesses, against the 92 that sprites can ask for |
-| Automatic copy of the sprite table in VBlank | It avoids a separate DMA controller |
-| Collision flag | The Super Nintendo lacks it and it takes little logic: it fires when a pixel falls on an already occupied position of the buffer |
-| RAM in the low banks, ROM in the high ones | One address bit is enough to recognize the internal ROM; with the cartridge 3 MB stay free |
-| Registers at $00:D000 | Same position as the video chip on the C64 |
-| CART signature at $40:0000 and program right after | Two comparisons and a jump are enough for the Kernal. The 4 different bytes avoid false matches when the connector is empty |
-| Two CIA 6526 | The 65C816 does not have the I/O port of the 6510, which on the C64 controls the recorder. The free lines serve keyboard and joysticks |
-| Analog RGB as the main output | It makes the 80 columns readable and does not need a color encoder |
-| SID in its 8580 version | Available in 1988 and powered at 9 V instead of 12 |
-| Joysticks on CIA 2, separate from the keyboard | It avoids the ghost keys of the C64, without extra chips |
-| Divider 29 for SID and CIA in PAL | With 28 the notes would be almost half a semitone higher than on the PAL C64 |
+| Choice                                             | Reason                                                                                                                                 |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Size chosen sprite by sprite                       | 1 bit is enough and the two sizes can be mixed                                                                                         |
+| 8 palettes for characters with 3 bits per pixel    | Same format as the sprites. With 1 bit per pixel and two colors per cell, 256 characters would take 2 KB instead of 8                  |
+| The chip acts as the DRAM controller               | It generates the RAS and CAS signals and handles refresh, like the video chip of the C64                                               |
+| 6 bytes per sprite                                 | X needs 10 bits and the image offset 16                                                                                                |
+| Two line buffers of 640 × 6 bits                   | HBlank offers 54 accesses, against the 92 that sprites can ask for                                                                     |
+| Automatic copy of the sprite table in VBlank       | It avoids a separate DMA controller                                                                                                    |
+| Collision flag                                     | The Super Nintendo lacks it and it takes little logic: it fires when a pixel falls on an already occupied position of the buffer       |
+| RAM in the low banks, ROM in the high ones         | One address bit is enough to recognize the internal ROM; with the cartridge 3 MB stay free                                             |
+| Registers at $00:D000                              | Same position as the video chip on the C64                                                                                             |
+| CART signature at $40:0000 and program right after | Two comparisons and a jump are enough for the Kernal. The 4 different bytes avoid false matches when the connector is empty            |
+| Two CIA 6526                                       | The 65C816 does not have the I/O port of the 6510, which on the C64 controls the recorder. The free lines serve keyboard and joysticks |
+| Analog RGB as the main output                      | It makes the 80 columns readable and does not need a color encoder                                                                     |
+| SID in its 8580 version                            | Available in 1988 and powered at 9 V instead of 12                                                                                     |
+| Joysticks on CIA 2, separate from the keyboard     | It avoids the ghost keys of the C64, without extra chips                                                                               |
+| Divider 29 for SID and CIA in PAL                  | With 28 the notes would be almost half a semitone higher than on the PAL C64                                                           |
 
 ### Rejected solutions
 
@@ -659,20 +659,20 @@ The solution adopted is B: by reading 32 bits at a time, the chip loads text and
 
 The RAM uses 8 Motorola MCM514256-85 chips of 256K×4, which form 1 MB in a single 32-bit bank. According to the [Motorola catalog of 1988](https://mirrorservice.org/sites/www.bitsavers.org/components/motorola/_dataBooks/1988_Motorola_Memory_Data.pdf) an access lasts at least 165 ns and refresh needs 512 cycles every 8 ms, that is, 5 per line.
 
-| Chip | How many | Total RAM | Suitability |
-| --- | --- | --- | --- |
-| 256K×4 | 8 | 1 MB | Adopted: 85 ns in the Motorola catalog of 1988 |
-| 64K×16 | 4 | 512 KB | Too recent: they appear in the [Micron catalog of 1991](https://kuiper.mirrorservice.org/sites/www.bitsavers.org/components/micron/_dataBooks/1991_Micron_MOS_Data_Book.pdf) |
-| 64K×4 | 16 | 512 KB | Too slow: 100 ns and up in the Motorola catalog of 1988 |
+| Chip   | How many | Total RAM | Suitability                                                                                                                                                                  |
+| ------ | -------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 256K×4 | 8        | 1 MB      | Adopted: 85 ns in the Motorola catalog of 1988                                                                                                                               |
+| 64K×16 | 4        | 512 KB    | Too recent: they appear in the [Micron catalog of 1991](https://kuiper.mirrorservice.org/sites/www.bitsavers.org/components/micron/_dataBooks/1991_Micron_MOS_Data_Book.pdf) |
+| 64K×4  | 16       | 512 KB    | Too slow: 100 ns and up in the Motorola catalog of 1988                                                                                                                      |
 
 ### Alternatives considered
 
-| Solution | 32×32 sprites per line | CPU in the worst case | Price |
-| --- | --- | --- | --- |
-| A. Cycle stealing | 32 | 73% | CPU stopped while many sprites are loaded, 106 images instead of 136 |
-| B. 32-bit video bus | 32 | 100% | 32 data lines, characters of 32 bytes |
-| C. Text with two colors per cell | 22 | 100% | Fewer colors in text, no character flips |
-| D. SRAM dedicated to text | 32 | 100% | 2 more chips of 8 KB, text outside the 64 KB window |
+| Solution                         | 32×32 sprites per line | CPU in the worst case | Price                                                                |
+| -------------------------------- | ---------------------- | --------------------- | -------------------------------------------------------------------- |
+| A. Cycle stealing                | 32                     | 73%                   | CPU stopped while many sprites are loaded, 106 images instead of 136 |
+| B. 32-bit video bus              | 32                     | 100%                  | 32 data lines, characters of 32 bytes                                |
+| C. Text with two colors per cell | 22                     | 100%                  | Fewer colors in text, no character flips                             |
+| D. SRAM dedicated to text        | 32                     | 100%                  | 2 more chips of 8 KB, text outside the 64 KB window                  |
 
 A, C and D are rejected. The values refer to version 0.4, with the CPU at 3.58 MHz and 70 ns DRAM.
 
@@ -680,10 +680,10 @@ A, C and D are rejected. The values refer to version 0.4, with the CPU at 3.58 M
 
 The system can be produced from 1988. The deciding part is the 85 ns Motorola DRAM, the most recent component.
 
-| Component | Available from | Source |
-| --- | --- | --- |
-| 65C816 CPU | 1985 | [Wikipedia](https://en.wikipedia.org/wiki/WDC_65C816) |
-| Motorola 256K×4 85 ns DRAM | 1988 | [Motorola catalog 1988](https://mirrorservice.org/sites/www.bitsavers.org/components/motorola/_dataBooks/1988_Motorola_Memory_Data.pdf) |
+| Component                  | Available from | Source                                                                                                                                  |
+| -------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| 65C816 CPU                 | 1985           | [Wikipedia](https://en.wikipedia.org/wiki/WDC_65C816)                                                                                   |
+| Motorola 256K×4 85 ns DRAM | 1988           | [Motorola catalog 1988](https://mirrorservice.org/sites/www.bitsavers.org/components/motorola/_dataBooks/1988_Motorola_Memory_Data.pdf) |
 
 The video chip does not move the date. Its internal memory needs about 110,000 transistors, fewer than the 275,000 of the 80386 of 1985. Feasibility in Commodore's factories has not been verified.
 
@@ -691,11 +691,11 @@ The video chip does not move the date. Its internal memory needs about 110,000 t
 
 The variant adopted is 2. With the Motorola MCM514256-85 DRAM removing sprites is not enough: the way the RAM is shared must change too. An access lasts 165 ns ([1988 catalog](https://mirrorservice.org/sites/www.bitsavers.org/components/motorola/_dataBooks/1988_Motorola_Memory_Data.pdf)), while at 3.58 MHz each turn lasts 140 ns. Alternating access therefore does not work even without sprites.
 
-| Variant | CPU | 32×32 sprites per line | What changes |
-| --- | --- | --- | --- |
-| 1. Longer turns | 2.86 MHz fixed | 19 | Only the clock, no spare access |
-| 2. Longer turns and map in a buffer | 2.86 MHz fixed | 30 | 320 more bytes in the chip |
-| 3. Everything loaded in HBlank | 3.58 MHz, at 71% on the worst lines | 32 | CPU stopped in HBlank, font reordered by rows, no vertical flip of characters |
+| Variant                             | CPU                                 | 32×32 sprites per line | What changes                                                                  |
+| ----------------------------------- | ----------------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| 1. Longer turns                     | 2.86 MHz fixed                      | 19                     | Only the clock, no spare access                                               |
+| 2. Longer turns and map in a buffer | 2.86 MHz fixed                      | 30                     | 320 more bytes in the chip                                                    |
+| 3. Everything loaded in HBlank      | 3.58 MHz, at 71% on the worst lines | 32                     | CPU stopped in HBlank, font reordered by rows, no vertical flip of characters |
 
 In all three variants there are still 32 8×8 sprites per line.
 
@@ -711,46 +711,46 @@ It is an estimate by Claude, in 1988 dollars. The price of the DRAM and the real
 
 ### Production cost per unit
 
-| Item | Low | Base | High | Origin of the estimate |
-| --- | --- | --- | --- | --- |
-| 8 DRAMs of 1 Mbit | 120 | 144 | 200 | [From 15 to 18 dollars each from the manufacturer](https://www.atarimagazines.com/startv3n3/newsnotesquotes.php), in 1988. Base at 18 because fast chips are needed |
-| Video chip | 15 | 25 | 40 | Assumption: the chips of the Amiga 500 cost [from 5 to 8 dollars](https://www.everand.com/book/429204019/Commodore-The-Final-Years), but this one is much larger |
-| 65C816 CPU | 4 | 5 | 8 | Assumption: Commodore paid 5 dollars for the 68000 |
-| 64 KB ROM | 2 | 2.5 | 3.5 | Assumption |
-| 2 SIDs and 2 CIAs | 4 | 5 | 8 | Assumption: all the chips of the C64 cost [8.61 dollars in 1986](https://archive.org/details/costcomparisons19860205) |
-| Support logic | 3 | 4 | 6 | Assumption |
-| Connectors, video converter, passive components | 9 | 12 | 16 | Assumption |
-| Printed circuit board | 12 | 14 | 18 | C128 in 1986: 12.85 |
-| Keyboard | 6.5 | 7.5 | 9 | C64 in 1986: 7.50 |
-| Power supply | 10 | 14 | 20 | C64: 7.35. C128: about 20 |
-| Case, box and manual | 10 | 12 | 16 | Assumption |
-| Labor and factory costs | 6 | 7 | 10 | C128 in 1986: 5.42 |
-| Shipping, duties, scrap and warranty | 8 | 12 | 18 | Assumption |
-| **Total** | **209.5** | **264** | **372.5** |  |
+| Item                                            | Low       | Base    | High      | Origin of the estimate                                                                                                                                              |
+| ----------------------------------------------- | --------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 8 DRAMs of 1 Mbit                               | 120       | 144     | 200       | [From 15 to 18 dollars each from the manufacturer](https://www.atarimagazines.com/startv3n3/newsnotesquotes.php), in 1988. Base at 18 because fast chips are needed |
+| Video chip                                      | 15        | 25      | 40        | Assumption: the chips of the Amiga 500 cost [from 5 to 8 dollars](https://www.everand.com/book/429204019/Commodore-The-Final-Years), but this one is much larger    |
+| 65C816 CPU                                      | 4         | 5       | 8         | Assumption: Commodore paid 5 dollars for the 68000                                                                                                                  |
+| 64 KB ROM                                       | 2         | 2.5     | 3.5       | Assumption                                                                                                                                                          |
+| 2 SIDs and 2 CIAs                               | 4         | 5       | 8         | Assumption: all the chips of the C64 cost [8.61 dollars in 1986](https://archive.org/details/costcomparisons19860205)                                               |
+| Support logic                                   | 3         | 4       | 6         | Assumption                                                                                                                                                          |
+| Connectors, video converter, passive components | 9         | 12      | 16        | Assumption                                                                                                                                                          |
+| Printed circuit board                           | 12        | 14      | 18        | C128 in 1986: 12.85                                                                                                                                                 |
+| Keyboard                                        | 6.5       | 7.5     | 9         | C64 in 1986: 7.50                                                                                                                                                   |
+| Power supply                                    | 10        | 14      | 20        | C64: 7.35. C128: about 20                                                                                                                                           |
+| Case, box and manual                            | 10        | 12      | 16        | Assumption                                                                                                                                                          |
+| Labor and factory costs                         | 6         | 7       | 10        | C128 in 1986: 5.42                                                                                                                                                  |
+| Shipping, duties, scrap and warranty            | 8         | 12      | 18        | Assumption                                                                                                                                                          |
+| **Total**                                       | **209.5** | **264** | **372.5** |                                                                                                                                                                     |
 
 The RAM is 55% of the cost. Without RAM 120 dollars are left, in line with the roughly 115 of the C128 in 1986. The Amiga 500 cost 230 dollars in 1987, with half the RAM but with the disk drive.
 
 ### From cost to price
 
-| Item | Low | Base | High |
-| --- | --- | --- | --- |
-| Production | 209.5 | 264 | 372.5 |
-| Fixed costs divided by 1 million | 25 | 40 | 70 |
-| Break-even price for the retailer | 235 | 304 | 443 |
-| Retail price, with 20% to the retailer | 293 | 380 | 553 |
+| Item                                   | Low   | Base | High  |
+| -------------------------------------- | ----- | ---- | ----- |
+| Production                             | 209.5 | 264  | 372.5 |
+| Fixed costs divided by 1 million       | 25    | 40   | 70    |
+| Break-even price for the retailer      | 235   | 304  | 443   |
+| Retail price, with 20% to the retailer | 293   | 380  | 553   |
 
 The base fixed costs are 40 million: launch and advertising 20, structure 8, video chip 5, molds and testing 3, design and certifications 2, software 2. They are assumptions. The 20% is the margin of department stores planned for the Amiga 500: bought at 460 dollars, sold at 575.
 
 ### What moves the price
 
-| Case | Production | Break-even for the retailer | Retail price |
-| --- | --- | --- | --- |
-| Base | 264 | 304 | 380 |
-| 8 MB of ROM fitted, 16 chips at 12 dollars (assumption) | 458 | 498 | 622 |
-| DRAM at 15 dollars | 240 | 280 | 350 |
-| DRAM at 25 dollars | 320 | 360 | 450 |
-| DRAM at 9.29 dollars, [forecast for the end of 1989](http://archive.computerhistory.org/resources/access/text/2013/04/102723393-05-01-acc.pdf) | 194 | 234 | 293 |
-| 500,000 units instead of 1 million | 264 | 344 | 430 |
+| Case                                                                                                                                           | Production | Break-even for the retailer | Retail price |
+| ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------- | ------------ |
+| Base                                                                                                                                           | 264        | 304                         | 380          |
+| 8 MB of ROM fitted, 16 chips at 12 dollars (assumption)                                                                                        | 458        | 498                         | 622          |
+| DRAM at 15 dollars                                                                                                                             | 240        | 280                         | 350          |
+| DRAM at 25 dollars                                                                                                                             | 320        | 360                         | 450          |
+| DRAM at 9.29 dollars, [forecast for the end of 1989](http://archive.computerhistory.org/resources/access/text/2013/04/102723393-05-01-acc.pdf) | 194        | 234                         | 293          |
+| 500,000 units instead of 1 million                                                                                                             | 264        | 344                         | 430          |
 
 - **DRAM:** each extra dollar per chip adds 8 dollars to the cost and 10 to the retail price. The 32-bit bus needs 8 chips, so with these chips it is not possible to go below 1 MB.
 - **Supply:** 8 million DRAMs are needed, about 23% of a month of world production at the end of 1988 according to Merrill Lynch. Motorola [announced its return to the market only in March 1988](https://www.csmonitor.com/1988/0328/fchip.html), so other suppliers would probably be needed.
@@ -760,13 +760,13 @@ The base fixed costs are 40 million: launch and advertising 20, structure 8, vid
 
 The emulator is a web page written in TypeScript, which opens on phones and computers without installing anything. It starts from the video chip, the original part of the project.
 
-| Step | Result | Verification |
-| --- | --- | --- |
-| 1. Video chip (done) | 80×25 text and 128 moving sprites, read from a 64 KB window | Accesses per line (maximum 182), limit of 30 32×32 sprites, collisions |
-| 2. CPU and memory map (done) | 65C816, RAM, ROM, registers and interrupts | [Public tests](https://github.com/SingleStepTests/65816) instruction by instruction |
-| 3. Minimal Kernal (done) | Startup, screen, keyboard and new font | Test programs in machine language |
-| 4. BASIC 2.5 (done) | V2 from the [Microsoft code](https://github.com/microsoft/BASIC-M6502) under the MIT license, then the 10 new keywords | Test programs and comparison of the calculations |
-| 5. Rest of the machine (in progress) | Tape and SID (done), joysticks, cartridge and PAL | Tests for each peripheral |
+| Step                                 | Result                                                                                                                 | Verification                                                                        |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 1. Video chip (done)                 | 80×25 text and 128 moving sprites, read from a 64 KB window                                                            | Accesses per line (maximum 182), limit of 30 32×32 sprites, collisions              |
+| 2. CPU and memory map (done)         | 65C816, RAM, ROM, registers and interrupts                                                                             | [Public tests](https://github.com/SingleStepTests/65816) instruction by instruction |
+| 3. Minimal Kernal (done)             | Startup, screen, keyboard and new font                                                                                 | Test programs in machine language                                                   |
+| 4. BASIC 2.5 (done)                  | V2 from the [Microsoft code](https://github.com/microsoft/BASIC-M6502) under the MIT license, then the 10 new keywords | Test programs and comparison of the calculations                                    |
+| 5. Rest of the machine (in progress) | Tape and SID (done), joysticks, cartridge and PAL                                                                      | Tests for each peripheral                                                           |
 
 - **Time:** it advances one line at a time, with 182 CPU cycles and then the drawing of the line. It is enough because CPU and chip never get in each other's way.
 - **Structure:** the core is separate from the page, so the automatic tests can test it alone.
@@ -802,42 +802,42 @@ None of these questions blocks step 5 of the emulator, that is, the rest of the 
 
 The S-PPU is a pair of chips, PPU1 (5C77) and PPU2 (5C78), and serves as the starting model. The technical data in the table come from Claude's knowledge and have not been verified against documentation.
 
-| Item | S-PPU | Reduced PPU |
-| --- | --- | --- |
-| Background modes | 8, up to 4 layers | 1, text only |
-| Typical resolution | 256×224 | 640×200 |
-| Sprites | 128, 32 per line | 128, 32 per line |
-| Limit of 8×8 tiles per line | 34 | 122 |
-| Sprite sizes | Two at a time, from 8×8 to 64×64 | 8×8 and 32×32 |
-| Colors per sprite | 15 plus the transparent one | 7 plus the transparent one |
-| Palettes | 256 entries of 15 bits | 128 entries of 15 bits |
-| Video memory | 64 KB dedicated | 64 KB relocatable, in shared RAM |
-| Sprite table | 544 bytes | 768 bytes |
-| Collisions | No flag | Flag in register `$01` |
+| Item                        | S-PPU                            | Reduced PPU                      |
+| --------------------------- | -------------------------------- | -------------------------------- |
+| Background modes            | 8, up to 4 layers                | 1, text only                     |
+| Typical resolution          | 256×224                          | 640×200                          |
+| Sprites                     | 128, 32 per line                 | 128, 32 per line                 |
+| Limit of 8×8 tiles per line | 34                               | 122                              |
+| Sprite sizes                | Two at a time, from 8×8 to 64×64 | 8×8 and 32×32                    |
+| Colors per sprite           | 15 plus the transparent one      | 7 plus the transparent one       |
+| Palettes                    | 256 entries of 15 bits           | 128 entries of 15 bits           |
+| Video memory                | 64 KB dedicated                  | 64 KB relocatable, in shared RAM |
+| Sprite table                | 544 bytes                        | 768 bytes                        |
+| Collisions                  | No flag                          | Flag in register `$01`           |
 
 The design period, between 1986 and 1988, is an estimate. [NamuWiki](https://en.namu.wiki/w/%EC%8A%88%ED%8D%BC%20%ED%8C%A8%EB%AF%B8%EC%BB%B4) places the start of the design of the console in 1986. The graphics features were shown to the Japanese press [on November 21, 1988](https://www.chrismcovell.com/secret/SFC_1988Q4.html).
 
 ## Version history
 
-| Version | Date | Contents |
-| --- | --- | --- |
-| 0.20 | December 29, 2026 | Confirmed the right audio jack with a switch: with only the left cable the sum of the two SIDs comes out |
-| 0.19 | December 29, 2026 | Two SID 8580 in the emulator, with stereo audio. Confirmed the three choices about the tape: motor, machine language addresses, second copy |
-| 0.18 | December 29, 2026 | Tape in the emulator: 12 Kernal routines, LOAD, SAVE and data files, error correction, motor. Confirmed bank $0F for BASIC, SYS with RTL and ELSE tied to the nearest IF |
-| 0.17 | December 29, 2026 | BASIC 2.5 in the emulator: measurements of space and speed, memory usage, routines for cartridges. Confirmed lowercase with SHIFT and 8 colors for text |
-| 0.16 | December 29, 2026 | Minimal Kernal in the emulator: routines, vectors, memory usage, character codes and keyboard. 1 KB font in ROM |
-| 0.15 | December 29, 2026 | Emulator with CPU and memory map, first program in ROM. Proposed the details on interrupts, repeated ROM and empty banks |
-| 0.14 | December 29, 2026 | Name C24 and repository on GitHub. Emulator of the video chip; confirmed the choices on sprites, color 0 and data format, proposed the register bits |
-| 0.13 | December 28, 2026 | BASIC 2.5 in place of the integer BASIC: V2 of the C64 with floating point numbers, 10 new keywords, cartridge extensions. Emulator as the first implementation |
-| 0.12 | December 28, 2026 | Internal ROM: a single 64 KB, 200 ns chip fitted, the 8 MB stay as address space |
-| 0.11 | December 28, 2026 | Removed turbo mode: CPU always at 2.86 MHz, no copy of Kernal and BASIC in RAM, bank $0F free for programs. Consistency fixes and cost estimate |
-| 0.10 | December 28, 2026 | Keyboard, 2 joysticks, PAL version, 9-bit line number |
-| 0.9 | December 28, 2026 | C64 tape port, RGB and composite outputs, 2 SID 8580, 2 CIA 6526, I/O map |
-| 0.8 | December 28, 2026 | ROM cartridge from 64 KB to 4 MB in banks $40-$7F, recognized and started by the Kernal |
-| 0.7 | December 28, 2026 | Chips of 1988: 85 ns DRAM, CPU at 2.86 MHz, 30 32×32 sprites per line, map buffer, turbo at 5.73 MHz on request with the screen off, 7 MHz CPU |
-| 0.6 | December 28, 2026 | 16-bit integers, new jump table, 28.636 MHz crystal, earliest possible date 1989 |
-| 0.5 | December 28, 2026 | 1 MB of RAM with 8 Motorola MCM514256A-70 chips, ROM with Kernal and structured integer BASIC |
-| 0.4 | December 28, 2026 | Period components: 32-bit video bus, CPU at 3.58 MHz, 512 KB of RAM, lines of 912 cycles, characters of 32 bytes |
-| 0.3 | December 28, 2026 | 65C816 CPU at 7.16 MHz, shared RAM with alternating access, 4 MB of RAM and 8 MB of ROM, memory map |
-| 0.2 | December 28, 2026 | Sprites with normal pixels, 64 KB window in a 24-bit space, 16-bit bus, sprites of 6 bytes, two line buffers |
-| 0.1 | December 28, 2026 | First design: sprites with double pixels, dedicated 24 KB VRAM on a 24-bit bus, sprites of 4 bytes, one line buffer |
+| Version | Date              | Contents                                                                                                                                                                 |
+| ------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0.20    | December 29, 2026 | Confirmed the right audio jack with a switch: with only the left cable the sum of the two SIDs comes out                                                                 |
+| 0.19    | December 29, 2026 | Two SID 8580 in the emulator, with stereo audio. Confirmed the three choices about the tape: motor, machine language addresses, second copy                              |
+| 0.18    | December 29, 2026 | Tape in the emulator: 12 Kernal routines, LOAD, SAVE and data files, error correction, motor. Confirmed bank $0F for BASIC, SYS with RTL and ELSE tied to the nearest IF |
+| 0.17    | December 29, 2026 | BASIC 2.5 in the emulator: measurements of space and speed, memory usage, routines for cartridges. Confirmed lowercase with SHIFT and 8 colors for text                  |
+| 0.16    | December 29, 2026 | Minimal Kernal in the emulator: routines, vectors, memory usage, character codes and keyboard. 1 KB font in ROM                                                          |
+| 0.15    | December 29, 2026 | Emulator with CPU and memory map, first program in ROM. Proposed the details on interrupts, repeated ROM and empty banks                                                 |
+| 0.14    | December 29, 2026 | Name C24 and repository on GitHub. Emulator of the video chip; confirmed the choices on sprites, color 0 and data format, proposed the register bits                     |
+| 0.13    | December 28, 2026 | BASIC 2.5 in place of the integer BASIC: V2 of the C64 with floating point numbers, 10 new keywords, cartridge extensions. Emulator as the first implementation          |
+| 0.12    | December 28, 2026 | Internal ROM: a single 64 KB, 200 ns chip fitted, the 8 MB stay as address space                                                                                         |
+| 0.11    | December 28, 2026 | Removed turbo mode: CPU always at 2.86 MHz, no copy of Kernal and BASIC in RAM, bank $0F free for programs. Consistency fixes and cost estimate                          |
+| 0.10    | December 28, 2026 | Keyboard, 2 joysticks, PAL version, 9-bit line number                                                                                                                    |
+| 0.9     | December 28, 2026 | C64 tape port, RGB and composite outputs, 2 SID 8580, 2 CIA 6526, I/O map                                                                                                |
+| 0.8     | December 28, 2026 | ROM cartridge from 64 KB to 4 MB in banks $40-$7F, recognized and started by the Kernal                                                                                  |
+| 0.7     | December 28, 2026 | Chips of 1988: 85 ns DRAM, CPU at 2.86 MHz, 30 32×32 sprites per line, map buffer, turbo at 5.73 MHz on request with the screen off, 7 MHz CPU                           |
+| 0.6     | December 28, 2026 | 16-bit integers, new jump table, 28.636 MHz crystal, earliest possible date 1989                                                                                         |
+| 0.5     | December 28, 2026 | 1 MB of RAM with 8 Motorola MCM514256A-70 chips, ROM with Kernal and structured integer BASIC                                                                            |
+| 0.4     | December 28, 2026 | Period components: 32-bit video bus, CPU at 3.58 MHz, 512 KB of RAM, lines of 912 cycles, characters of 32 bytes                                                         |
+| 0.3     | December 28, 2026 | 65C816 CPU at 7.16 MHz, shared RAM with alternating access, 4 MB of RAM and 8 MB of ROM, memory map                                                                      |
+| 0.2     | December 28, 2026 | Sprites with normal pixels, 64 KB window in a 24-bit space, 16-bit bus, sprites of 6 bytes, two line buffers                                                             |
+| 0.1     | December 28, 2026 | First design: sprites with double pixels, dedicated 24 KB VRAM on a 24-bit bus, sprites of 4 bytes, one line buffer                                                      |
